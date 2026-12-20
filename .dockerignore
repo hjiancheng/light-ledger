@@ -1,0 +1,10 @@
+node_modules
+.next
+data
+.env
+.git
+.gitignore
+docs/evidence
+Dockerfile
+docker-compose.yml
+README.md
