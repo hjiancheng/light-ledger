@@ -23,7 +23,7 @@
 | 层 | 选型 |
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
-| 数据库 | SQLite（better-sqlite3），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
+| 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
 | 测试 | Vitest 3：11 个测试文件、65 个用例（单元 + 接口） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
@@ -93,7 +93,7 @@ Next.js 16 App Router (单进程，端口 3000)
    ├─ /health、/api/status                   （健康检查，真实查询 DB）
    └─ /api/[...path] 统一 API 入口
         ├─ 鉴权（HMAC 会话 token）→ 统一错误格式 → 路由处理
-        ├─ SQLite (better-sqlite3, /app/data/app.sqlite)  ← 业务数据 + ai_calls
+        ├─ SQLite (node:sqlite, /app/data/app.sqlite)  ← 业务数据 + ai_calls
         └─ LLM: DeepSeek /chat/completions（8s 超时、失败 fallback；或 LLM_MOCK 规则桩）
 ```
 

@@ -55,5 +55,6 @@
 
 - [x] 第 0–8 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
 - [x] 翻车记录 2 条均为测试真实捕获、保留失败输出并有修复提交与回归结果。
+- [x] 2026-12-20 发布准备调整：WorkBuddy 发布沙箱安装依赖失败（锁文件 `resolved` 指向 npmmirror 被拒 `EALLOWREMOTE`；本机重装又发现原生模块 better-sqlite3 需 Visual Studio 现场编译失败）→ 锁文件下载地址改为官方 `registry.npmjs.org`，数据库驱动切换为 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 薄封装、移除 better-sqlite3 依赖与 Docker 编译工具）；复验 `npm ci`、lint、typecheck、65 项测试、`next build`、seed 全部通过。
 - [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。
 - [ ] 报告 4.2「提示词记录」建议从本文件挑选：第 4 轮（金额解析与越权）、第 5 轮（预算边界一次通过）、第 6 轮（翻车 #1）、第 7 轮（翻车 #2 + 超时兜底）、第 8 轮（视觉与安全加固）。

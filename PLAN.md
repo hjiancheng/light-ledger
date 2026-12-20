@@ -10,7 +10,7 @@
 | 仓库 | <https://github.com/hjiancheng/light-ledger>（分支 `main`，起始提交 `43e04dd`） |
 | 项目目录 | `D:/作业/微专业结课大作业/qingji` |
 | 团队 | 1 人独立完成（报告封面「同组成员」填：无） |
-| 技术栈 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 + SQLite（better-sqlite3）+ Vitest 3；Docker；GitHub Actions |
+| 技术栈 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 + SQLite（Node.js 22 内置 node:sqlite）+ Vitest 3；Docker；GitHub Actions |
 | 视觉风格 | **A 暖白轻记**：暖纸白底 `#F7F5F0`、墨绿主色 `#0F766E`、珊瑚橙支出强调 `#E8663D`、16px 圆角卡片 + 胶囊输入框；桌面左侧导航、手机底部 Tab |
 | AI 能力 | DeepSeek `deepseek-chat`（OpenAI 兼容接口），8s 超时；`LLM_MOCK=1` 本地规则桩（离线可测可演示） |
 | 部署路线 | 国内轻量云服务器（Ubuntu 22.04/24.04）+ Docker + GitHub Actions SSH 自动部署；WorkBuddy 发布仅作额外演示链接（非必须） |

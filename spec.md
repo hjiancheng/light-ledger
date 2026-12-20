@@ -145,7 +145,7 @@
 
 ## 5. 数据模型
 
-SQLite（`better-sqlite3`，WAL 模式，`PRAGMA foreign_keys = ON`）；所有时间戳为 UTC ISO 字符串；金额一律整数分。
+SQLite（Node.js 22 内置 `node:sqlite`，WAL 模式，`PRAGMA foreign_keys = ON`）；所有时间戳为 UTC ISO 字符串；金额一律整数分。
 
 ```sql
 CREATE TABLE IF NOT EXISTS users (

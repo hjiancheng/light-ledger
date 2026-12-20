@@ -3,10 +3,6 @@
 # ---------- 依赖安装 ----------
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
-# better-sqlite3 预编译包下载失败时回退源码编译，需要 python3/make/g++
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 

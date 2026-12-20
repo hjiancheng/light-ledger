@@ -76,7 +76,7 @@ HTTP/1.1 503 Service Unavailable
 ```bash
 cd /opt/light-ledger
 # 先做 WAL checkpoint，再复制备份文件
-docker compose exec -T app node -e "const D=require('better-sqlite3');const d=new D('/app/data/app.sqlite');d.pragma('wal_checkpoint(TRUNCATE)');d.close()"
+docker compose exec -T app node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/app/data/app.sqlite');d.exec('PRAGMA wal_checkpoint(TRUNCATE)');d.close()"
 cp data/app.sqlite "data/backup-$(date +%F-%H%M).sqlite"
 ls -lh data/backup-*.sqlite | tail -5
 ```
