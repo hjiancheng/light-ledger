@@ -6,7 +6,7 @@ import { closeAllDbs } from '@/lib/db';
 import { resetLoginRateLimit } from '@/lib/login-rate-limit';
 
 /** 每个用例独立的临时 SQLite 数据库 + 测试环境变量 */
-export function useTestDb(): void {
+export function setupTestDb(): void {
   let tmpDir = '';
   let prev: Record<string, string | undefined> = {};
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { api, cookieFrom, registerUser, TEST_PASSWORD } from '../helpers/http';
-import { useTestDb } from '../helpers/env';
+import { setupTestDb } from '../helpers/env';
 
-useTestDb();
+setupTestDb();
 
 describe('认证、会话与限流（FR-1）', () => {
   it('注册成功返回 201、种下 HttpOnly 会话 Cookie，且不泄露密码', async () => {
@@ -103,8 +103,8 @@ describe('认证、会话与限流（FR-1）', () => {
     expect(me.status).toBe(401);
     expect(me.json?.error.code).toBe('UNAUTHENTICATED');
 
-    const tx = await api('GET', '/api/transactions');
-    expect(tx.status).toBe(401);
+    const protectedRes = await api('GET', '/api/categories');
+    expect(protectedRes.status).toBe(401);
   });
 
   it('登录失败 5 次后第 6 次即便密码正确也返回 429 RATE_LIMITED', async () => {
