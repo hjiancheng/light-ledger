@@ -9,7 +9,7 @@
 |---|---|---|
 | `npm run lint` | ✅ 通过 | `eslint . --ext .ts,.tsx --max-warnings=0`，无 error/warning |
 | `npm run typecheck` | ✅ 通过 | `tsc --noEmit`，无错误 |
-| `npm test` | ✅ 通过 | `Test Files 13 passed (13)`、`Tests 78 passed (78)`、`Duration ` |
+| `npm test` | ✅ 通过 | `Test Files 13 passed (13)`、`Tests 78 passed (78)`、`Duration 8.05s` |
 | `npm run build` | ✅ 通过 | Next.js 16.5.3（Turbopack）构建成功，生成 `/login`、`/transactions`、`/add`、`/stats`、`/health`、`/api/[...path]` 等路由 |
 
 `npm test` 摘要（节选）：
