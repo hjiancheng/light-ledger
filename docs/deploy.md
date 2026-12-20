@@ -37,18 +37,20 @@
 
 ## 1. 租一台服务器
 
-推荐 **腾讯云轻量应用服务器**（与 `init.sh` 的镜像加速最匹配）：
+**腾讯云或阿里云均可**，都用「轻量应用服务器」（Simple Application Server）。**阿里云**步骤如下：
 
-1. 打开腾讯云控制台 → 轻量应用服务器 → 创建实例。
-2. **地域**：选离你近的国内地域（如上海/广州/北京）。
-3. **镜像**：系统镜像 → **Ubuntu 22.04 LTS**（24.04 也可）。
-4. **套餐**：2 核 2G / 3M 带宽起步即可（构建时 `init.sh` 会自动加 2G Swap）；预算够可选 2 核 4G。
-5. **登录方式**：设置用户名对应密码（默认用户 `ubuntu`），或先用密码创建，之后再加部署公钥。
-6. 购买时长：1 个月即可；注意是否勾选自动续费。
+1. 阿里云控制台 → 搜索「轻量应用服务器」→ 创建服务器。
+2. **地域**：选国内离你近的地域（如华东1-杭州、华北2-北京、华南1-深圳）。
+3. **镜像**：系统镜像 → **Ubuntu 22.04 LTS**（24.04 也可）；不要选宝塔/WordPress 等应用镜像。
+4. **套餐（最小推荐）**：**2 核 2G、带宽 3M 及以上、系统盘 40GB 及以上**（`init.sh` 会自动加 2G Swap）。不要选 1 核 1G/1 核 2G：Docker 构建 Next.js 镜像会又慢又容易 OOM；预算多 10–20 元/月可上 2 核 4G 更稳。
+5. **登录方式**：创建时设置 `root` 密码（阿里云轻量 Ubuntu 默认登录用户是 **`root`**），之后用 WebShell 登录再加公钥。SSH 密钥也可，但本手册统一用「本机生成的 `light_ledger_deploy` 密钥对」。
+6. **时长**：先买 1 个月（或新用户/学生活动月付）跑通链路；注意关闭自动续费，续费价通常更贵。
 7. 创建完成后在实例详情页记下 **公网 IP**。
-8. **防火墙**：实例 → 防火墙 → 添加规则：协议 `TCP`、端口 `3000`、来源 `0.0.0.0/0`、策略允许。（22 默认已放行）
+8. **防火墙**：轻量应用服务器 → 点击实例 → 防火墙 → 添加规则：协议 `TCP`、端口 `3000`、来源 `0.0.0.0/0`、策略允许（22 默认已放行；这就是我们不用 80/443 的原因，3000 端口不需要备案）。
 
-> 阿里云/华为云等同样适用，镜像选 Ubuntu 22.04/24.04，安全组放行 TCP 3000。`init.sh` 默认会配置镜像加速，如遇拉取失败见第 8 节。
+> 腾讯云：轻量应用服务器 → 创建实例，Ubuntu 22.04，2 核 2G/3M 起，默认登录用户是 `ubuntu`；防火墙加 TCP 3000。
+> 华为云/其他云同理；ECS/CVM 也可以，但要在「安全组」放行 TCP 3000，步骤略多。
+> `init.sh` 会按云厂商自动选择 Docker CE 安装源（阿里云用 `mirrors.aliyun.com`，腾讯云用 `mirrors.cloud.tencent.com`），并写入可用镜像加速；拉取失败见第 8 节。
 
 ## 2. 添加部署公钥到服务器
 
@@ -57,7 +59,7 @@
 - 私钥：`C:\Users\hjc\.ssh\light_ledger_deploy`（只粘贴到 GitHub Secrets，勿发给他人）
 - 公钥：`C:\Users\hjc\.ssh\light_ledger_deploy.pub`
 
-在云控制台用「登录」（OrcaTerm / WebShell）进入服务器，执行：
+在云控制台用「登录」（WebShell / OrcaTerm）进入服务器，执行：
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -65,28 +67,33 @@ echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOeOxI5mmFrUvu01u41FBAAw6JtYNC2cFK81mk
 chmod 600 ~/.ssh/authorized_keys
 ```
 
-在本机 Git Bash 验证（把 `IP` 换成公网 IP）：
+在本机 Git Bash 验证（把 `IP` 换成公网 IP；腾讯云/普通 sudo 用户是 `ubuntu@IP`，**阿里云轻量是 `root@IP`**）：
 
 ```bash
 chmod 600 ~/.ssh/light_ledger_deploy
-ssh -i ~/.ssh/light_ledger_deploy ubuntu@IP "whoami && lsb_release -ds"
+ssh -i ~/.ssh/light_ledger_deploy root@IP "whoami && lsb_release -ds"
 ```
 
-输出 `ubuntu` 与 Ubuntu 版本号即成功。
+输出 `root` 与 Ubuntu 版本号即成功（腾讯云则应为 `ubuntu`）。
 
 ## 3. 初始化服务器（只需一次）
 
 在本机 `qingji/` 目录执行（`IP` 换成公网 IP）：
 
 ```bash
-scp -i ~/.ssh/light_ledger_deploy scripts/server/init.sh ubuntu@IP:/tmp/init.sh
-ssh -i ~/.ssh/light_ledger_deploy ubuntu@IP "sudo env PUBLIC_IP=IP bash /tmp/init.sh"
+# 阿里云轻量（root 登录）
+scp -i ~/.ssh/light_ledger_deploy scripts/server/init.sh root@IP:/tmp/init.sh
+ssh -i ~/.ssh/light_ledger_deploy root@IP "env PUBLIC_IP=IP bash /tmp/init.sh"
+
+# 腾讯云轻量（ubuntu 登录 + sudo）
+# scp -i ~/.ssh/light_ledger_deploy scripts/server/init.sh ubuntu@IP:/tmp/init.sh
+# ssh -i ~/.ssh/light_ledger_deploy ubuntu@IP "sudo env PUBLIC_IP=IP bash /tmp/init.sh"
 ```
 
-脚本会：安装 Docker 与 Compose 插件 → 配置镜像加速与日志轮转 → 低内存自动加 2G Swap → 克隆仓库到 `/opt/light-ledger` → 生成随机 `SESSION_SECRET` 的 `.env` → 把 `ubuntu` 加入 docker 组 → 放行本机 ufw（如有）。看到 `================ 初始化完成 ================` 即可。
+脚本会：安装 Docker 与 Compose 插件 → 配置镜像加速与日志轮转 → 低内存自动加 2G Swap → 克隆仓库到 `/opt/light-ledger` → 生成随机 `SESSION_SECRET` 的 `.env` → 把当前登录用户加入 docker 组 → 放行本机 ufw（如有）。看到 `================ 初始化完成 ================` 即可。脚本会自动识别部署用户（`root` 或 `ubuntu`），一般不用手动设置 `DEPLOY_USER`。
 
-> 若用 `root` 登录，把 `ubuntu` 换成 `root` 并加 `DEPLOY_USER=root`：`sudo env DEPLOY_USER=root PUBLIC_IP=IP bash /tmp/init.sh`。
 > 若服务器访问 GitHub 失败：在服务器上手动 `git clone https://github.com/hjiancheng/light-ledger.git /opt/light-ledger`（或配置代理/加速）后重跑脚本。
+> 若脚本检测不到你的登录用户，可显式指定：`env DEPLOY_USER=root PUBLIC_IP=IP bash /tmp/init.sh`。
 
 ## 4. 配置 GitHub Secrets
 
@@ -95,7 +102,7 @@ ssh -i ~/.ssh/light_ledger_deploy ubuntu@IP "sudo env PUBLIC_IP=IP bash /tmp/ini
 | Name | 必填 | 值 |
 |---|---|---|
 | `SSH_HOST` | 是 | 服务器公网 IP |
-| `SSH_USER` | 是 | `ubuntu`（与公钥所在用户一致） |
+| `SSH_USER` | 是 | **阿里云轻量为 `root`**；腾讯云轻量一般为 `ubuntu`（与公钥所在用户一致） |
 | `SSH_PRIVATE_KEY` | 是 | 本机 `C:\Users\hjc\.ssh\light_ledger_deploy` 的**全部内容**（含 `-----BEGIN OPENSSH PRIVATE KEY-----` 和 `-----END...` 两行） |
 | `SSH_PORT` | 否 | SSH 端口，默认 `22` |
 | `APP_DIR` | 否 | 服务器部署目录，默认 `/opt/light-ledger` |
