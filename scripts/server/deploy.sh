@@ -20,6 +20,10 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
+# 容器内应用以非 root 用户 nextjs（uid 1001）运行，宿主机数据目录需对 uid 1001 可写
+mkdir -p "$APP_DIR/data"
+chown -R 1001:1001 "$APP_DIR/data" 2>/dev/null || true
+
 ENV_APP_PORT="$(grep -E '^APP_PORT=' .env | tail -n 1 | cut -d= -f2 || true)"
 APP_PORT="${APP_PORT:-${ENV_APP_PORT:-3000}}"
 

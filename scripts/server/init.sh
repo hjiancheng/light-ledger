@@ -176,6 +176,9 @@ fi
 echo "==> [6/6] 权限与防火墙"
 usermod -aG docker "$DEPLOY_USER"
 chown -R "$DEPLOY_USER":"$DEPLOY_USER" "$APP_DIR"
+# 容器内应用以非 root 用户 nextjs（uid 1001）运行，数据目录需对 uid 1001 可写
+mkdir -p "$APP_DIR/data"
+chown -R 1001:1001 "$APP_DIR/data"
 
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   ufw allow "${APP_PORT}/tcp" >/dev/null 2>&1 || true
