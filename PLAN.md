@@ -37,7 +37,7 @@
 | P6 | 6 | 核心三：统计与导出 | 汇总/分类占比/每日趋势接口与页面；CSV（BOM + 防公式注入）；修复翻车 #1 | ✅ 已完成（fd96d76、ec4406f） |
 | P7 | 7 | 亮点：AI 一句话记账 | 成功解析不落库 + 超时/上游失败/非 JSON/低置信兜底 + 每用户限流；Mock 测试离线通过；前端回退手工表单；修复翻车 #2 | ✅ 已完成（6795995、ec4406f） |
 | P8 | 8 | 安全、错误、日志、监控 | 安全响应头 + CSP、404/500、统一错误格式、结构化日志、`/api/status`、故障演练记录 `docs/ops.md` | ✅ 已完成（7510ea3；`docs/ops.md`） |
-| P9 | 9 | 测试盘点与手工验收 | 全量 11 文件 65 测试通过；`docs/test-report.md`、`docs/manual-acceptance.md` | ✅ 已完成（文档）；手工验收表待现场实测填写 |
+| P9 | 9 | 测试盘点与手工验收 | 全量 13 文件 78 测试通过；`docs/test-report.md`、`docs/manual-acceptance.md` | ✅ 已完成（文档）；手工验收表待现场实测填写 |
 | P10 | 10 | CI/CD 定稿 | `ci.yml`（quality + main 自动部署）+ `rollback.yml` + `uptime.yml` + 分支保护清单 + `docs/ci-cd.md` | ✅ 已完成（7510ea3、docs）；待配置服务器 Secrets |
 | P11 | 11 | 成功 / 失败阻断 / 回滚证据 | 图 7-1、7-2、7-3 实际截图入库；`docs/evidence/records.md` 记录时间线 | ⏳ 待首次线上部署后执行 |
 | P12 | 12 | 交付文档收尾 | README（线上地址、演示账号、部署步骤、Git 地址）、`docs/ops.md`、`docs/ci-cd.md`、`docs/demo-script.md` | 🟡 文档已写完；README 线上地址待部署后回填 |
@@ -75,3 +75,4 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-12-20 | 建立 PLAN、AI_LOG、.gitignore、.env.example、spec.md；完成 P0–P10 代码与文档，65 项测试通过 |
+| 2026-12-20 | 扩展功能：AI 自动账单分析（`POST /api/ai/analyze` + 统计页卡片，规则兜底），测试增至 13 文件 78 项（f10e6f9）；WorkBuddy 演示链接已发布 |

@@ -141,6 +141,16 @@
 - 数据库不可用：`503 { "status": "error", "db": "fail", "time": "<ISO 时间>" }`。
 - 响应不包含环境变量、路径、版本明细等敏感信息（版本可另设 `/api/status` 只读返回 `version` / `uptimeSeconds`）。
 
+### FR-9 AI 自动账单分析（扩展）
+
+- `POST /api/ai/analyze`，请求体 `{ "month": "YYYY-MM" }`（必填；格式非法 400；未登录 401）。
+- 服务端只聚合当前用户当前月指标：收入 / 支出 / 结余 / 储蓄率、支出分类占比 Top3、日均支出、单日最高支出、总预算与分类预算状态、上月支出与环比；**不发送交易备注等原文**。
+- 响应：`{ ok, month, source: "llm" | "rules", fallback, reason?, analysis: { score, level, headline, summary, insights: [{label, text, tone}], suggestions: [string] }, facts }`。
+- 本地规则分析永远可用：0–100 财务健康度评分与等级（优秀 / 良好 / 注意 / 预警 / 待记录），1–5 条洞察与 1–4 条建议；空月份返回「待记录」说明与引导。
+- 配置 DeepSeek 后由模型基于上述事实生成 `summary / insights / suggestions`（zod 校验，仅允许引用给定事实，不编造金额）；模型超时（8s）/ 上游失败 / 非 JSON / 字段非法一律回退本地规则分析（`source:"rules", fallback:true, reason`），响应仍为 HTTP 200。
+- 与 FR-7 共用每用户每小时 AI 限流（默认 20 次）与 `ai_calls` 记录（不保存用户原文与 Key）。
+- 前端：统计页进入即自动生成，展示评分徽章、结论摘要、洞察卡片与建议列表，并提供「重新分析」；回退或规则模式时在卡片内明显标注来源。
+
 ---
 
 ## 5. 数据模型
@@ -300,6 +310,7 @@ users 1 ──< ai_calls
 | AC-8 | 导出 CSV 带 BOM，表头与金额格式正确；备注为 `=1+1` / `+cmd` / `-2` / `@SUM(1)` 时导出为 `'...`；导出结果仅本人且符合筛选条件。 |
 | AC-9 | `POST /api/ai/parse`：`text="午饭 15"` 成功返回草稿且不落库；上游超时 / 非 2xx / 非 JSON / 无法识别金额时分别返回对应 `fallback:true` 且 HTTP 200、时限内返回；未登录 401；超 200 字 400；超限流 429。 |
 | AC-10 | `GET /health` 正常时 `200 {status:"ok",db:"ok"}`；数据库不可用时 `503`；未知 `/api/*` 返回 JSON 404；未知页面返回 404 页；生产环境 500 不泄露堆栈。 |
+| AC-11 | `POST /api/ai/analyze` 返回 0–100 评分、洞察与建议且只含本人当月数据；未配置 Key 时 `source:"rules"`；模型超时/500/非法输出时回退规则并标 `fallback:true`；响应与事实不泄露备注原文与 Key。 |
 
 ---
 

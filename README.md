@@ -19,6 +19,7 @@
 3. **统计与导出**：当月收入 / 支出 / 结余、支出分类占比、每日支出趋势（补零到当月天数）；CSV 导出（UTF-8 BOM + 公式注入防护）。
 4. **亮点 · AI 一句话记账**：输入「午饭 15」「昨天 奶茶 ¥9」自动解析成草稿并预填表单，**不直接落库**；DeepSeek（OpenAI 兼容）超时 8 秒，超时 / 上游失败 / 非法输出 / 低置信度一律返回 `fallback:true` 并回退手工表单；无 Key 或 `LLM_MOCK=1` 时走本地规则桩，离线可测可演示。
 5. **账号与安全**：注册 / 登录 / 登出、scrypt 密码哈希、HttpOnly 会话 Cookie、登录限流、严格用户数据隔离（越权统一 404）。
+6. **AI 自动账单分析**：统计页自动生成月度「财务健康度」评分、收支/预算/环比/支出大头等洞察与可执行建议；`POST /api/ai/analyze` 只发送聚合指标（不含备注原文），DeepSeek 超时/失败/输出非法时自动回退本地规则分析并在界面标注「本地规则兜底」。
 
 ## 技术栈（实际安装版本）
 
@@ -26,7 +27,7 @@
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
-| 测试 | Vitest 3：11 个测试文件、65 个用例（单元 + 接口） |
+| 测试 | Vitest 3：13 个测试文件、78 个用例（单元 + 接口） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
 | CI/CD | GitHub Actions：`ci.yml`（lint/typecheck/test/build + main 自动 SSH 部署）、`rollback.yml`（手动回滚）、`uptime.yml`（定时探活） |
@@ -74,7 +75,7 @@ qingji/
 ├─ src/
 │  ├─ app/              # 页面（/login /transactions /add /stats）、/health、/api/[...path]
 │  ├─ components/       # 暖白风格 UI 组件（AppShell、AuthForm、TransactionsClient…）
-│  ├─ lib/              # db、auth、money、budget、csv、llm、http、logger、api 路由与客户封装
+│  ├─ lib/              # db、auth、money、budget、csv、llm、analysis、http、logger、api 路由与客户封装
 │  ├─ instrumentation.ts# 启动时确保数据库表存在
 │  └─ middleware 无（鉴权在服务端页面与 API 路由内完成）
 ├─ migrations/          # 001_init.sql（与 src/lib/schema.ts 一致）
@@ -121,6 +122,7 @@ Next.js 16 App Router (单进程，端口 3000)
 | 预算 | `GET/PUT /api/budgets`、`DELETE /api/budgets/:id` |
 | 统计 / 导出 | `GET /api/stats?month=YYYY-MM`、`GET /api/export/transactions` |
 | AI 快记 | `POST /api/ai/parse` |
+| AI 账单分析 | `POST /api/ai/analyze`（body: `{ month }` → 健康度评分、洞察、建议；含规则兜底） |
 | 系统 | `GET /health`、`GET /api/status` |
 
 完整契约、数据模型与验收标准见 [spec.md](./spec.md)。

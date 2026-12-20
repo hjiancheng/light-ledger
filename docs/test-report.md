@@ -9,7 +9,7 @@
 |---|---|---|
 | `npm run lint` | ✅ 通过 | `eslint . --ext .ts,.tsx --max-warnings=0`，无 error/warning |
 | `npm run typecheck` | ✅ 通过 | `tsc --noEmit`，无错误 |
-| `npm test` | ✅ 通过 | `Test Files 11 passed (11)`、`Tests 65 passed (65)`、`Duration 6.34s` |
+| `npm test` | ✅ 通过 | `Test Files 13 passed (13)`、`Tests 78 passed (78)`、`Duration 6.34s` |
 | `npm run build` | ✅ 通过 | Next.js 16.5.3（Turbopack）构建成功，生成 `/login`、`/transactions`、`/add`、`/stats`、`/health`、`/api/[...path]` 等路由 |
 
 `npm test` 摘要（节选）：
@@ -26,6 +26,8 @@
  ✓ tests/integration/ai-parse.test.ts (9 tests)
  ✓ tests/integration/health-errors.test.ts (2 tests)
  ✓ tests/integration/security.test.ts (4 tests)
+ ✓ tests/unit/ai-analysis.test.ts (6 tests)
+ ✓ tests/integration/ai-analyze.test.ts (7 tests)
 
  Test Files  11 passed (11)
       Tests  65 passed (65)
@@ -48,6 +50,8 @@
 | 9 | `tests/integration/ai-parse.test.ts`（9） | 规则桩成功不落库、低置信回退；假 OpenAI 服务验证成功解析、超时、上游 500、非 JSON、缺字段、未知分类映射、限流 429、Key 不泄露 | 接口 | ✅ | ✅ |
 | 10 | `tests/integration/health-errors.test.ts`（2） | `/health` 200 真实查库；数据库不可用 503 且不泄露路径 | 接口 | ✅ | ✅ |
 | 11 | `tests/integration/security.test.ts`（4） | 未知 API 返回 JSON 404、未捕获异常 500 无堆栈泄露、`/api/status` 不泄露环境变量、安全响应头配置 | 接口 / 单元 | ✅ | ✅ |
+| 12 | `tests/unit/ai-analysis.test.ts`（6） | 账单分析规则：健康/预警/超支入不敷出、未设预算、空月份「待记录」、评分 0–100 边界 | 单元 | ✅ | ✅ |
+| 13 | `tests/integration/ai-analyze.test.ts`（7） | AI 账单分析：聚合事实正确且不泄露备注、用户隔离、参数/401/限流 429；假 OpenAI 服务验证成功（仅发聚合事实）、上游 500、超时、非 JSON → 规则兜底 | 接口 | ✅ | ✅ |
 
 ## 3. 真实缺陷与回归
 
