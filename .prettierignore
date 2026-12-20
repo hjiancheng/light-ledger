@@ -5,3 +5,5 @@ docs/evidence
 *.sqlite
 *.sqlite-*
 coverage
+.session_secret
+.session_secret

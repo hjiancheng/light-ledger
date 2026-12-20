@@ -29,3 +29,9 @@ Thumbs.db
 
 # ts build info
 *.tsbuildinfo
+
+# generated fallback session secret (when SESSION_SECRET is not configured)
+.session_secret
+
+# generated fallback session secret (when SESSION_SECRET is not configured)
+.session_secret

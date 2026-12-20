@@ -1,3 +1,7 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
 export interface LlmConfig {
   mock: boolean;
   apiKey: string;
@@ -7,12 +11,38 @@ export interface LlmConfig {
   rateLimitPerHour: number;
 }
 
+let fallbackSecret: string | null = null;
+
+/**
+ * 生产环境未配置 SESSION_SECRET 时的兜底（如临时预览平台无法注入环境变量）：
+ * 首次随机生成 32 字节密钥并保存到本地文件，使同一进程内各路由 bundle 读到同一个值；
+ * 重启后沿用该文件。正式部署仍应在 .env 中显式配置 SESSION_SECRET。
+ */
+function loadOrCreateFallbackSecret(): string {
+  if (fallbackSecret) return fallbackSecret;
+  const secretFile = process.env.SESSION_SECRET_FILE ?? path.join(process.cwd(), '.session_secret');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf8').trim();
+      if (existing.length >= 32) {
+        fallbackSecret = existing;
+        return existing;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+    fallbackSecret = generated;
+    return generated;
+  } catch {
+    fallbackSecret = crypto.randomBytes(32).toString('hex');
+    return fallbackSecret;
+  }
+}
+
 export function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
   if (secret && secret.length >= 16) return secret;
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('SESSION_SECRET is required in production (length >= 16)');
-  }
+  if (process.env.NODE_ENV === 'production') return loadOrCreateFallbackSecret();
   return 'dev-only-insecure-session-secret-please-change';
 }
 

@@ -36,6 +36,8 @@ exclude_dirs = {
 }
 exclude_file_globs = ['*.log', '*.sqlite', '*.sqlite-*', '*.tsbuildinfo', 'Thumbs.db', '.DS_Store']
 allow_files = {'.env.example'}
+exclude_extra = {'.session_secret'}
+exclude_extra = {'.session_secret'}
 
 
 def excluded(rel: str) -> bool:
