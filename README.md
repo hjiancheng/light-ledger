@@ -21,6 +21,8 @@
 5. **账号与安全**：注册 / 登录 / 登出、scrypt 密码哈希、HttpOnly 会话 Cookie、登录限流、严格用户数据隔离（越权统一 404）。
 6. **AI 自动账单分析**：统计页自动生成月度「财务健康度」评分、收支/预算/环比/支出大头等洞察与可执行建议；`POST /api/ai/analyze` 只发送聚合指标（不含备注原文），DeepSeek 超时/失败/输出非法时自动回退本地规则分析并在界面标注「本地规则兜底」。
 7. **自定义分类与 AI 分类建议**：分类管理页 `/categories` 支持新增 / 重命名 / 删除支出与收入分类；「记一笔」页可内联「＋ 新建分类」并自动选中；AI 快记遇到现有分类不贴切（如「健身房 30」）时建议新建「运动健身」，用户点「添加并使用」才创建——**建议只是草稿，不会自动写入分类表或交易表**。
+8. **自带大模型 Key（BYOK）**：设置页 `/settings` 可填写自己的 API Key，支持 DeepSeek / 通义千问 / 智谱 GLM / Kimi / 自定义 OpenAI 兼容服务；Key 以 AES-256-GCM 加密保存在服务端，接口与页面只回显末 4 位；保存后 AI 快记与 AI 账单分析优先使用用户自己的模型，并支持「测试连接」与「清除我的 Key」。
+9. **界面风格**：纯白底简约风（页面 / 侧栏 / 顶栏 `#FFFFFF`），卡片细边框 + 轻阴影，卡片内分区用浅灰 `#F7F6F3` 区分层次；墨绿主色与珊瑚橙支出强调保持不变。
 
 ## 技术栈（实际安装版本）
 
@@ -28,7 +30,7 @@
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
-| 测试 | Vitest 3：15 个测试文件、91 个用例（单元 + 接口） |
+| 测试 | Vitest 3：17 个测试文件、104 个用例（单元 + 接口） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
 | CI/CD | GitHub Actions：`ci.yml`（lint/typecheck/test/build + main 自动 SSH 部署）、`rollback.yml`（手动回滚）、`uptime.yml`（定时探活） |
@@ -64,7 +66,7 @@ npm run build
 | `SESSION_TTL_DAYS` | 会话有效天数（默认 7） |
 | `APP_URL` | 对外访问地址（用于 https 时给 Cookie 加 Secure） |
 | `LLM_MOCK` | `1` 走本地规则桩；`0` 真实调用（需同时配置 `LLM_API_KEY`） |
-| `LLM_API_KEY` | DeepSeek Key，**仅服务端**，不进仓库、不下发前端 |
+| `LLM_API_KEY` | 服务器默认大模型 Key，**仅服务端**，不进仓库、不下发前端；用户也可在「设置」页保存自己的 Key（优先于此处默认配置） |
 | `LLM_BASE_URL` / `LLM_MODEL` | 默认 `https://api.deepseek.com` / `deepseek-chat` |
 | `LLM_TIMEOUT_MS` | 单次上游超时（默认 8000） |
 | `AI_RATE_LIMIT_PER_HOUR` | 每用户每小时 AI 解析上限（默认 20） |
@@ -74,8 +76,8 @@ npm run build
 ```
 qingji/
 ├─ src/
-│  ├─ app/              # 页面（/login /transactions /add /stats /categories）、/health、/api/[...path]
-│  ├─ components/       # 暖白风格 UI 组件（AppShell、AuthForm、TransactionsClient…）
+│  ├─ app/              # 页面（/login /transactions /add /stats /categories /settings）、/health、/api/[...path]
+│  ├─ components/       # 白底简约风 UI 组件（AppShell、AuthForm、TransactionsClient、AiSettingsClient…）
 │  ├─ lib/              # db、auth、money、budget、csv、llm、analysis、http、logger、api 路由与客户封装
 │  ├─ instrumentation.ts# 启动时确保数据库表存在
 │  └─ middleware 无（鉴权在服务端页面与 API 路由内完成）
@@ -93,7 +95,7 @@ qingji/
    │  HTML + Cookie(qj_session)
    ▼
 Next.js 16 App Router (单进程，端口 3000)
-   ├─ 页面 /login /transactions /add /stats /categories   （Server Component 校验会话 → Client Component 调 API）
+   ├─ 页面 /login /transactions /add /stats /categories /settings   （Server Component 校验会话 → Client Component 调 API）
    ├─ /health、/api/status                   （健康检查，真实查询 DB）
    └─ /api/[...path] 统一 API 入口
         ├─ 鉴权（HMAC 会话 token）→ 统一错误格式 → 路由处理
@@ -124,6 +126,7 @@ Next.js 16 App Router (单进程，端口 3000)
 | 统计 / 导出 | `GET /api/stats?month=YYYY-MM`、`GET /api/export/transactions` |
 | AI 快记 | `POST /api/ai/parse` |
 | AI 账单分析 | `POST /api/ai/analyze`（body: `{ month }` → 健康度评分、洞察、建议；含规则兜底） |
+| AI 设置（用户自带 Key） | `GET/PUT/DELETE /api/ai/settings`、`POST /api/ai/settings/test`（Key 仅存 AES-256-GCM 密文，回显脱敏末 4 位；未配置时回退服务器默认 / 本地规则） |
 | 系统 | `GET /health`、`GET /api/status` |
 
 完整契约、数据模型与验收标准见 [spec.md](./spec.md)。
@@ -143,7 +146,8 @@ Next.js 16 App Router (单进程，端口 3000)
 
 ## 安全说明
 
-- `.env` 已 gitignore；仓库只保留 `.env.example`。真实 Key 只存在服务器 `/opt/light-ledger/.env`（`chmod 600`）和本地 `.env`。
+- `.env` 已 gitignore；仓库只保留 `.env.example`。服务器默认 Key 只存在服务器 `/opt/light-ledger/.env`（`chmod 600`）和本地 `.env`。
+- 用户自带的 API Key 经 AES-256-GCM（密钥由 `SESSION_SECRET` 派生、域隔离）加密后存入 `user_ai_settings` 表；接口与页面只返回 `••••••••` + 末 4 位，日志和错误不打印 Key；自定义 Base URL 正式环境仅允许 `https://`。
 - 前端不读取服务端环境变量；`NEXT_PUBLIC_*` 未使用。AI Key 只在服务端调用 DeepSeek 时使用，日志与响应不打印 Key 与用户输入原文。
 - 生产构建自动加 CSP、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`，关闭 `x-powered-by`。
 - 登录失败 5 次/分钟限流；AI 解析 20 次/小时/用户限流；请求体 100KB 上限；所有 SQL 参数化；CSV 备注/分类防公式注入。

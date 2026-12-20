@@ -9,8 +9,8 @@
 |---|---|---|
 | `npm run lint` | ✅ 通过 | `eslint . --ext .ts,.tsx --max-warnings=0`，无 error/warning |
 | `npm run typecheck` | ✅ 通过 | `tsc --noEmit`，无错误 |
-| `npm test` | ✅ 通过 | `Test Files 15 passed (15)`、`Tests 91 passed (91)`、`Duration 8.97s` |
-| `npm run build` | ✅ 通过 | Next.js 16.5.3（Turbopack）构建成功，生成 `/login`、`/transactions`、`/add`、`/stats`、`/categories`、`/health`、`/api/[...path]` 等路由 |
+| `npm test` | ✅ 通过 | `Test Files 17 passed (17)`、`Tests 104 passed (104)`、`Duration 9.92s` |
+| `npm run build` | ✅ 通过 | Next.js 16.5.3（Turbopack）构建成功，生成 `/login`、`/transactions`、`/add`、`/stats`、`/categories`、`/settings`、`/health`、`/api/[...path]` 等路由 |
 
 `npm test` 摘要（节选）：
 
@@ -30,9 +30,11 @@
  ✓ tests/integration/ai-analyze.test.ts (7 tests)
  ✓ tests/unit/category-suggest.test.ts (8 tests)
  ✓ tests/integration/category-suggest.test.ts (5 tests)
+ ✓ tests/unit/ai-key-crypto.test.ts (4 tests)
+ ✓ tests/integration/ai-settings.test.ts (9 tests)
 
- Test Files  15 passed (15)
-      Tests  91 passed (91)
+ Test Files  17 passed (17)
+      Tests  104 passed (104)
 ```
 
 > 截图（报告图 5-1）建议在终端中执行 `npm test` 后截取「✓ / Test Files / Tests」四行与命令本身；若在 CI 中截图，可在 Actions 的 `Automated tests` 步骤日志中截取同样区域。
@@ -56,6 +58,8 @@
 | 13 | `tests/integration/ai-analyze.test.ts`（7） | AI 账单分析：聚合事实正确且不泄露备注、用户隔离、参数/401/限流 429；假 OpenAI 服务验证成功（仅发聚合事实）、上游 500、超时、非 JSON → 规则兜底 | 接口 | ✅ | ✅ |
 | 14 | `tests/unit/category-suggest.test.ts`（8） | AI 分类建议：健身房/药店/话费/猫粮/快递等建议规则；已有分类直接命中；自定义分类名优先；被删除的默认分类可建议补建；建议名清洗（空值/过长/特殊字符/「其他」） | 单元 | ✅ | ✅ |
 | 15 | `tests/integration/category-suggest.test.ts`（5） | 建议不落库 → 创建「运动健身」→ 再解析直接命中并保存交易；用户隔离；真实模型 `suggestNewCategory` 建议、已存在则直接选用、非法建议忽略 | 接口 | ✅ | ✅ |
+| 16 | `tests/unit/ai-key-crypto.test.ts`（4） | API Key 加解密往返、随机 IV、密文不含明文、篡改/密钥变更解密失败返回 null、脱敏只显示末 4 位 | 单元 | ✅ | ✅ |
+| 17 | `tests/integration/ai-settings.test.ts`（9） | 默认状态、保存/更新/清除设置、预设白名单地址、自定义 Base URL 与模型校验、用户隔离、密文入库且明文不入响应、用户 Key 覆盖 `LLM_MOCK=1` 驱动 AI 快记与账单分析、测试连接成功/失败 | 接口 | ✅ | ✅ |
 
 ## 3. 真实缺陷与回归
 

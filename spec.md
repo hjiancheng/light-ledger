@@ -159,6 +159,16 @@
 - 真实 DeepSeek 调用新增可选输出 `suggestNewCategory`：仅当 `category` 不在给定分类列表且经清洗合法（中英文/数字/空格/`·`/`-`，2–12 字，非「其他」）时，草稿落到「其他」并返回 `suggestedCategory: { name, type }`；建议名已存在时直接使用该分类，非法建议静默忽略。
 - 草稿与建议**不会自动写入**分类表或交易表；前端展示「＋ 添加并使用」，用户点击后才调用 `POST /api/categories` 创建并选中（建成功或已存在后均选中该分类）。
 
+### FR-11 用户自带大模型 API Key（BYOK，扩展）
+
+- 设置页 `/settings`（需登录）：服务商预设 DeepSeek / 通义千问 / 智谱 GLM / 月之暗面 Kimi / 自定义（OpenAI 兼容）；可填写 / 更新 / 清除自己的 API Key，显示当前生效模式（`user` 自己的 Key / `server` 服务器默认 / `mock` 本地规则）与「测试连接」。
+- 接口：`GET /api/ai/settings` → `{ data: { configured, mode, provider, providerLabel, baseUrl, model, maskedKey, updatedAt } }`（永不返回明文或密文 Key）；`PUT /api/ai/settings`（`{ provider, apiKey?, model?, baseUrl? }`，更新时 `apiKey` 留空保留原 Key）；`DELETE /api/ai/settings`；`POST /api/ai/settings/test`（用已保存配置发起最小 chat/completions 请求，返回 `{ ok, latencyMs }` 或 `{ ok:false, reason }`，不泄露 Key 与上游响应体）。
+- 数据表 `user_ai_settings`（`user_id` 主键、`provider`、`base_url`、`model`、`api_key_ciphertext`、`api_key_last4`、`created_at`、`updated_at`，DDL 见 `src/lib/schema.ts` 与 `migrations/002_user_ai_settings.sql`）。
+- Key 加密：AES-256-GCM，密钥由 `SESSION_SECRET` 经域隔离 SHA-256 派生，密文格式 `v1.<iv>.<tag>.<ciphertext>`；解密失败（密钥变更 / 篡改）视为未配置并回退默认模式。
+- 校验：Key 8–200 位可见 ASCII、不含空白；预设服务商 `baseUrl` 由服务端白名单决定，忽略客户端传入值；自定义 `baseUrl` 仅 http/https、不带账号密码/查询串，正式环境仅允许 https（非生产环境允许 `http://localhost` 与 `127.0.0.1` 本地调试）；模型名 `[A-Za-z0-9][A-Za-z0-9._:/-]{0,59}`，为空时预设服务商取默认模型。
+- 生效优先级：用户自己的 Key（`mock:false`、使用保存的 `baseUrl/model`）> 服务器环境变量（`LLM_MOCK=0` 且有 `LLM_API_KEY`）> 本地规则模式；AI 快记与 AI 账单分析均按此顺序取配置，且按用户隔离、共享原有 AI 限流。
+- 统计页 AI 分析卡片头部的「模型设置」链接进入设置页；界面上不再显示长段规则模式说明，仅在徽标处标注来源（大模型生成 / 本地规则分析 / 本地规则兜底）。
+
 ---
 
 ## 5. 数据模型
@@ -320,6 +330,7 @@ users 1 ──< ai_calls
 | AC-10 | `GET /health` 正常时 `200 {status:"ok",db:"ok"}`；数据库不可用时 `503`；未知 `/api/*` 返回 JSON 404；未知页面返回 404 页；生产环境 500 不泄露堆栈。 |
 | AC-11 | `POST /api/ai/analyze` 返回 0–100 评分、洞察与建议且只含本人当月数据；未配置 Key 时 `source:"rules"`；模型超时/500/非法输出时回退规则并标 `fallback:true`；响应与事实不泄露备注原文与 Key。 |
 | AC-12 | 可新增自定义支出 / 收入分类并在「记一笔」中使用，重名返回 409；`POST /api/ai/parse` 对「健身房 30」在无对应分类时返回 `suggestedCategory:{name:"运动健身",type:"expense"}` 且不落库，创建后再次解析直接命中；真实模型建议名非法 / 过长 / 「其他」时忽略，已存在时直接选用；建议创建的分类仅属于当前用户。 |
+| AC-13 | 设置页可保存自己的 API Key（预设服务商用白名单地址；自定义 Base URL 正式环境仅 https）；GET/PUT/DELETE 响应与页面只回显末 4 位，数据库仅存 AES-256-GCM 密文，明文 Key 不出现在响应与日志；保存后 AI 快记与账单分析优先使用该用户 Key（覆盖全局 `LLM_MOCK=1`），其他用户仍走默认模式；「测试连接」与「清除我的 Key」可用。 |
 
 ---
 
@@ -395,3 +406,4 @@ users 1 ──< ai_calls
 | v1.0 | 2026-12-20 | 初稿（Prompt 1 产出）：FR-1~FR-8、6 张表、API 契约、AC-1~AC-10、T-01~T-10、测试计划 |
 | v1.1 | 2026-12-20 | 扩展 FR-9 AI 自动账单分析、API 与 AC-11（提交 f10e6f9） |
 | v1.2 | 2026-12-20 | 扩展 FR-10 自定义分类与 AI 分类建议、AC-12 |
+| v1.3 | 2026-12-20 | 扩展 FR-11 用户自带大模型 API Key（BYOK）、AC-13；界面改为白底简约；移除统计页规则模式提示 |

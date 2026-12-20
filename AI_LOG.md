@@ -22,6 +22,8 @@
 
 | 11 | 2026-12-20 | 自定义分类与 AI 自动建议新分类（扩展） | 用户需求：「我感觉这个分类可能不太全面，不一定能满足用户的需求，所以我想让你加一个给用户自动添加分类的功能」 | **采纳**：① 新增 `/categories` 分类管理页（`CategoriesClient.tsx`）支持支出 / 收入分类新增、重命名、删除，桌面侧栏、移动端顶部与统计页加入口；② 「记一笔」页分类下拉旁支持内联「＋ 新建分类」并自动选中，重名时回退选择已有同名分类；③ `llm.ts` 规则桩新增常见新分类映射（运动健身、医疗健康、通讯网络、个人护理、人情往来、快递物流、数码电子、住宿水电、旅行出游、宠物），并支持用户自定义分类名直接命中；④ 真实模型新增可选 `suggestNewCategory`，经清洗校验后以 `draft.suggestedCategory = { name, type }` 返回，**仅建议不落库**，前端展示「添加并使用」按钮点击才 `POST /api/categories`，非法 / 过长 / 重名建议忽略或直接选用已有分类 | 先提交失败测试（unit 8 + integration 5），实现后 13 项新增测试全部通过；全量 15 文件 91 项测试通过，lint / typecheck / build 通过；本地生产模式实测：`/categories` 200，`/add` 含「新建分类」入口，「健身房 30」解析为 `categoryName:"其他", suggestedCategory:{name:"运动健身",type:"expense"}`，创建「运动健身」后再次解析直接命中该分类，重名返回 409，删除返回 204 | `test: add ai category suggestion rules and api tests (red)` → `feat: custom category management and ai category suggestions` |
 
+| 12 | 2026-12-20 | 白底简约风 + 移除规则提示 + 用户自接入大模型 Key | 用户需求：「前端页面的风格调成白色底的，这样看上去会比较简约」；去掉统计页「当前为本地规则分析模式（尚未配置大模型 Key 或 LLM_MOCK=1）；接入 DeepSeek 后会由大模型生成更自然的解读。」；「加一个让用户可以接入大模型 api key 的入口」 | **采纳**：① 主题改为纯白页面（`paper=#FFFFFF`）+ 卡片内分区浅灰 `subtle=#F7F6F3`，侧栏/顶栏/登录页全白、细边框与更轻阴影，保留墨绿主色与珊瑚橙强调；② 删除统计页上述提示，AI 分析卡片头部增加「模型设置」链接；③ 新增 `/settings` 设置页（服务商预设 DeepSeek / 通义千问 / 智谱 GLM / Kimi / 自定义）+ `GET/PUT/DELETE /api/ai/settings`、`POST /api/ai/settings/test`；Key 用 AES-256-GCM（密钥由 SESSION_SECRET 派生）加密存 `user_ai_settings`，接口只返回 `••••••••` + 末 4 位；`getEffectiveLlmConfig` 让用户 Key 优先于全局 `LLM_MOCK=1`，AI 快记与账单分析均已接入；自定义 Base URL 正式环境仅允许 https，模型名与 Key 格式校验 | 先提交失败测试（unit 4 + integration 9），实现后 13 项新增测试全部通过；全量 17 文件 104 项测试通过，lint / typecheck / build 通过；本地生产模式实测：`/settings` 200，统计页不再含旧提示且含「模型设置」，保存 Key 后返回 `mode:"user", maskedKey:"••••••••5678"`，SQLite 仅存 `v1.` 密文不含明文，清除后回到 `mode:"mock"` | `test: add user ai key crypto and settings api tests (red)` → `feat: white minimal theme, remove analysis notice and add user ai key settings`（c01afe3） |
+
 ## 二、翻车记录（被测试捕获的 AI 缺陷）
 
 ### 翻车 #1：未传 `month` 时导出文件名用成了默认当月
@@ -40,7 +42,7 @@
 - **根因分析**：把「筛选默认值」当成了「请求是否携带 month」，没有区分「默认查询当月」和「文件名规则」两个语义。
 - **我的修正提示词**：「导出文件名按请求是否带 month 决定：带 → light-ledger-YYYY-MM.csv；不带 → light-ledger-all.csv。」
 - **修复提交**：`fd96d76`（`feat: stats api and csv export with formula-injection guard`，同一提交内含 `fix`）
-- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 91 项仍全部通过。
+- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 104 项仍全部通过。
 
 ### 翻车 #2：金额提取正则缺少边界，把超限的 7 位数截成 6 位数
 
@@ -57,7 +59,7 @@
 
 ## 三、迁移与跟进记录
 
-- [x] 第 0–11 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
+- [x] 第 0–12 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
 - [x] 翻车记录 2 条均为测试真实捕获、保留失败输出并有修复提交与回归结果。
 - [x] 2026-12-20 发布准备调整：WorkBuddy 发布沙箱安装依赖失败（锁文件 `resolved` 指向 npmmirror 被拒 `EALLOWREMOTE`；本机重装又发现原生模块 better-sqlite3 需 Visual Studio 现场编译失败）→ 锁文件下载地址改为官方 `registry.npmjs.org`，数据库驱动切换为 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 薄封装、移除 better-sqlite3 依赖与 Docker 编译工具）；复验 `npm ci`、lint、typecheck、65 项测试、`next build`、seed 全部通过。
 - [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。
