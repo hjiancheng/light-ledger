@@ -5,9 +5,10 @@ import { COOKIE_NAME, errorResponse, notFound, parseCookies, unauthorized } from
 import { logger } from '../logger';
 import { authRoutes } from './auth-routes';
 import { categoryRoutes } from './category-routes';
+import { transactionRoutes } from './transaction-routes';
 import type { Ctx, RouteDef } from './types';
 
-const routeDefs: RouteDef[] = [...authRoutes, ...categoryRoutes];
+const routeDefs: RouteDef[] = [...authRoutes, ...categoryRoutes, ...transactionRoutes];
 
 interface CompiledRoute extends RouteDef {
   regex: RegExp;
