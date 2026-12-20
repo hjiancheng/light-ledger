@@ -11,6 +11,8 @@ export interface RuleCategory {
   id: number;
   name: string;
   type: 'expense' | 'income';
+  /** 默认分类的稳定标识（重命名后不变），自定义分类为 null/undefined */
+  systemKey?: string | null;
 }
 
 export interface SuggestedCategory {
@@ -34,21 +36,29 @@ export type QuickResult =
   | { ok: true; draft: QuickDraft }
   | { ok: false; fallback: true; reason: LlmFallbackReason };
 
-const INCOME_RULES: Array<{ category: string; keywords: string[] }> = [
-  { category: '生活费', keywords: ['生活费', '家里给', '转账'] },
-  { category: '兼职', keywords: ['兼职', '工资', '家教', '实习', '勤工'] },
-  { category: '奖学金', keywords: ['奖学金', '助学金', '奖金'] },
+interface RuleDef {
+  /** 默认分类稳定标识：分类被重命名后仍能命中 */
+  systemKey: string;
+  category: string;
+  keywords: string[];
+}
+
+const INCOME_RULES: RuleDef[] = [
+  { systemKey: 'living', category: '生活费', keywords: ['生活费', '家里给', '转账'] },
+  { systemKey: 'parttime', category: '兼职', keywords: ['兼职', '工资', '家教', '实习', '勤工'] },
+  { systemKey: 'scholarship', category: '奖学金', keywords: ['奖学金', '助学金', '奖金'] },
 ];
 
-const EXPENSE_RULES: Array<{ category: string; keywords: string[] }> = [
+const EXPENSE_RULES: RuleDef[] = [
   {
+    systemKey: 'food',
     category: '餐饮',
     keywords: ['饭', '午餐', '晚餐', '早餐', '夜宵', '奶茶', '咖啡', '外卖', '食堂', '零食', '水果', '餐', '烧烤', '火锅'],
   },
-  { category: '交通', keywords: ['地铁', '公交', '打车', '滴滴', '高铁', '火车', '机票', '单车', '停车', '加油', '车费', '路费'] },
-  { category: '学习', keywords: ['书', '教材', '打印', '文具', '网课', '课程', '考试', '资料', '学习', '报名费'] },
-  { category: '娱乐', keywords: ['电影', '游戏', 'KTV', '唱歌', '演唱会', '旅游', '聚会', '娱乐', '桌游'] },
-  { category: '购物', keywords: ['买', '淘宝', '京东', '拼多多', '衣服', '鞋', '日用', '超市', '购物'] },
+  { systemKey: 'transport', category: '交通', keywords: ['地铁', '公交', '打车', '滴滴', '高铁', '火车', '机票', '单车', '停车', '加油', '车费', '路费'] },
+  { systemKey: 'study', category: '学习', keywords: ['书', '教材', '打印', '文具', '网课', '课程', '考试', '资料', '学习', '报名费'] },
+  { systemKey: 'entertainment', category: '娱乐', keywords: ['电影', '游戏', 'KTV', '唱歌', '演唱会', '旅游', '聚会', '娱乐', '桌游'] },
+  { systemKey: 'shopping', category: '购物', keywords: ['买', '淘宝', '京东', '拼多多', '衣服', '鞋', '日用', '超市', '购物'] },
 ];
 
 /**
@@ -97,14 +107,25 @@ function shiftDate(dateStr: string, days: number): string {
   return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
 }
 
-function pickCategory(
+function findRuleCategory(
   categories: RuleCategory[],
   type: 'expense' | 'income',
-  preferredName: string,
+  systemKey: string | undefined,
+  fallbackName: string,
 ): RuleCategory | undefined {
   return (
-    categories.find((c) => c.type === type && c.name === preferredName) ??
-    categories.find((c) => c.type === type && c.name === '其他') ??
+    (systemKey ? categories.find((c) => c.type === type && c.systemKey === systemKey) : undefined) ??
+    exactCategory(categories, type, fallbackName)
+  );
+}
+
+function fallbackOther(
+  categories: RuleCategory[],
+  type: 'expense' | 'income',
+): RuleCategory | undefined {
+  return (
+    categories.find((c) => c.type === type && c.systemKey === 'other') ??
+    exactCategory(categories, type, '其他') ??
     categories.find((c) => c.type === type)
   );
 }
@@ -123,62 +144,72 @@ export function parseWithRules(
 
   const isIncome = INCOME_RULES.some((rule) => rule.keywords.some((keyword) => trimmed.includes(keyword)));
   let type: 'expense' | 'income' = isIncome ? 'income' : 'expense';
-  let matchedName = '其他';
-  let confidence = 0.6;
+  let category: RuleCategory | undefined;
+  let confidence = 0.9;
   let suggestedName: string | null = null;
 
   if (isIncome) {
     const rule = INCOME_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
     if (rule) {
-      matchedName = rule.category;
-      confidence = 0.9;
+      category = findRuleCategory(categories, 'income', rule.systemKey, rule.category);
     }
-    if (!pickCategory(categories, 'income', matchedName)) type = 'expense';
+    if (!category) {
+      // 收入分类缺失时回退到支出规则（保持既有行为）
+      type = 'expense';
+      suggestedName = null;
+    }
   }
 
   if (type === 'expense') {
-    // 1) 用户自己建过的分类名直接出现在输入里，优先命中（长名优先）
+    // 1) 用户自己建过的分类名（含改过名的默认分类）直接出现在输入里，优先命中（长名优先）
     const direct = [...categories]
-      .filter((c) => c.type === 'expense' && c.name.length >= 2)
+      .filter(
+        (c) =>
+          c.type === 'expense' &&
+          c.systemKey !== 'other' &&
+          c.name !== '其他' &&
+          c.name.length >= 2,
+      )
       .sort((a, b) => b.name.length - a.name.length)
       .find((c) => trimmed.includes(c.name));
 
     if (direct) {
-      matchedName = direct.name;
+      category = direct;
       confidence = 0.85;
     } else {
       const rule = EXPENSE_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
-      const suggestRule = rule
-        ? undefined
-        : EXPENSE_SUGGEST_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
-
       if (rule) {
-        matchedName = rule.category;
-        confidence = 0.9;
-      } else if (suggestRule) {
-        if (exactCategory(categories, 'expense', suggestRule.category)) {
-          matchedName = suggestRule.category;
-          confidence = 0.8;
+        // 2) 默认规则优先按 systemKey 命中（分类改名后仍正确），其次按名称
+        category = findRuleCategory(categories, 'expense', rule.systemKey, rule.category);
+        if (category) {
+          confidence = 0.9;
         } else {
-          matchedName = '其他';
+          suggestedName = rule.category;
           confidence = 0.6;
-          suggestedName = suggestRule.category;
         }
       } else {
-        matchedName = '其他';
-        confidence = 0.6;
+        const suggestRule = EXPENSE_SUGGEST_RULES.find((item) =>
+          item.keywords.some((keyword) => trimmed.includes(keyword)),
+        );
+        if (suggestRule) {
+          category = exactCategory(categories, 'expense', suggestRule.category);
+          if (category) {
+            confidence = 0.8;
+          } else {
+            suggestedName = suggestRule.category;
+            confidence = 0.6;
+          }
+        }
       }
+    }
+
+    if (!category) {
+      category = fallbackOther(categories, 'expense');
+      confidence = Math.min(confidence, 0.6);
     }
   }
 
-  const category = pickCategory(categories, type, matchedName);
   if (!category) return { ok: false, fallback: true, reason: 'low_confidence' };
-
-  // 规则命中的分类被用户删除时：改落「其他」并建议补建该分类
-  if (!suggestedName && matchedName !== '其他' && category.name !== matchedName) {
-    suggestedName = sanitizeSuggestedCategoryName(matchedName);
-    confidence = Math.min(confidence, 0.6);
-  }
 
   let occurredAt = today;
   if (trimmed.includes('前天')) occurredAt = shiftDate(today, -2);
@@ -191,7 +222,7 @@ export function parseWithRules(
     categoryName: category.name,
     occurredAt,
     note: trimmed.slice(0, 100),
-    confidence: category.name === matchedName ? confidence : Math.min(confidence, 0.6),
+    confidence,
   };
   const safeSuggested = sanitizeSuggestedCategoryName(suggestedName);
   if (safeSuggested && !exactCategory(categories, type, safeSuggested)) {
@@ -225,10 +256,7 @@ function normalizeLlmOutput(raw: unknown, text: string, categories: RuleCategory
   const type = data.type;
   const rawCategory = data.category.trim();
   const exact = exactCategory(categories, type, rawCategory);
-  let category =
-    exact ??
-    categories.find((c) => c.type === type && c.name === '其他') ??
-    categories.find((c) => c.type === type);
+  let category = exact ?? fallbackOther(categories, type);
   if (!category) return { ok: false, fallback: true, reason: 'invalid_output' };
 
   let suggested: SuggestedCategory | undefined;
@@ -372,9 +400,16 @@ export async function parseQuickEntry(
 
   const categories =
     options.categories ??
-    (db
-      .prepare('SELECT id, name, type FROM categories WHERE user_id = ? ORDER BY id ASC')
-      .all(userId) as ParsedDraftCategory[]);
+    (
+      db
+        .prepare('SELECT id, name, type, system_key FROM categories WHERE user_id = ? ORDER BY id ASC')
+        .all(userId) as Array<ParsedDraftCategory & { system_key: string | null }>
+    ).map((row) => ({
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      systemKey: row.system_key,
+    }));
 
   const started = Date.now();
   let result: QuickResult;

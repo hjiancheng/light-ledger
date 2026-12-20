@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import nextConfig from '../../next.config';
 import { errorResponse } from '@/lib/http';
-import { api } from '../helpers/http';
+import { api, registerUser } from '../helpers/http';
 import { setupTestDb } from '../helpers/env';
 
 setupTestDb();
@@ -48,5 +48,56 @@ describe('统一错误处理与系统状态', () => {
     expect(map['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
     expect(map['Permissions-Policy']).toContain('camera=()');
     expect(map['Permissions-Policy']).toContain('microphone=()');
+    expect(map['Strict-Transport-Security']).toBe('max-age=31536000; includeSubDomains');
+  });
+});
+
+describe('CSRF 来源校验（写请求）', () => {
+  it('跨站 Origin / cross-site Fetch Metadata 的写请求返回 403，同源与无 Origin 客户端正常；GET 不受影响', async () => {
+    const { cookie } = await registerUser('csrf1@example.com');
+
+    const cross = await api('POST', '/api/categories', {
+      cookie,
+      headers: { origin: 'https://evil.example.com' },
+      body: { name: '跨站分类', type: 'expense' },
+    });
+    expect(cross.status).toBe(403);
+    expect(cross.json?.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    const metadata = await api('POST', '/api/categories', {
+      cookie,
+      headers: { 'sec-fetch-site': 'cross-site' },
+      body: { name: '跨站分类2', type: 'expense' },
+    });
+    expect(metadata.status).toBe(403);
+    expect(metadata.json?.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    const sameOrigin = await api('POST', '/api/categories', {
+      cookie,
+      headers: { origin: 'http://localhost' },
+      body: { name: '同源分类', type: 'expense' },
+    });
+    expect(sameOrigin.status).toBe(201);
+
+    const noOrigin = await api('POST', '/api/categories', {
+      cookie,
+      body: { name: '无Origin客户端', type: 'expense' },
+    });
+    expect(noOrigin.status).toBe(201);
+
+    const safeGet = await api('GET', '/api/categories', {
+      cookie,
+      headers: { origin: 'https://evil.example.com' },
+    });
+    expect(safeGet.status).toBe(200);
+  });
+
+  it('登录接口同样阻止跨站提交（防止登录 CSRF）', async () => {
+    const res = await api('POST', '/api/auth/login', {
+      headers: { origin: 'https://evil.example.com' },
+      body: { email: 'demo@qingji.app', password: 'whatever' },
+    });
+    expect(res.status).toBe(403);
+    expect(res.json?.error.code).toBe('CSRF_ORIGIN_MISMATCH');
   });
 });

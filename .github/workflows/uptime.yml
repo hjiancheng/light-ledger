@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Ping production /health
+        id: ping
         env:
           HEALTH_URL: ${{ vars.HEALTH_URL }}
         run: |
@@ -26,3 +27,45 @@ jobs:
           body="$(curl -fsS --max-time 10 --retry 2 --retry-delay 2 "$HEALTH_URL")"
           echo "$body"
           echo "$body" | grep -q '"status":"ok"'
+      # 探活失败时发送告警：支持企业微信(wecom，默认)/飞书(feishu)/钉钉(dingtalk)/通用(generic) Webhook
+      - name: Notify webhook on failure
+        if: failure() && vars.HEALTH_URL != ''
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          ALERT_WEBHOOK_TYPE: ${{ vars.ALERT_WEBHOOK_TYPE }}
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "${ALERT_WEBHOOK_URL:-}" ]; then
+            echo "::warning::未配置 ALERT_WEBHOOK_URL（Secrets → Actions），跳过失败告警；可配置企业微信 / 飞书机器人 Webhook。"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import datetime, json, os, urllib.request
+
+          channel = (os.environ.get("ALERT_WEBHOOK_TYPE") or "wecom").strip().lower()
+          health_url = os.environ.get("HEALTH_URL", "")
+          run_url = os.environ.get("RUN_URL", "")
+          text = (
+              "【轻记 LightLedger 告警】"
+              + datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+              + " 线上健康检查 /health 探活失败：" + health_url
+              + " 请登录服务器查看容器与日志（docker compose ps / logs），或稍后等待自动重试；运行记录：" + run_url
+          )
+          if channel == "feishu":
+              payload = {"msg_type": "text", "content": {"text": text}}
+          elif channel == "dingtalk":
+              payload = {"msgtype": "text", "text": {"content": text}}
+          elif channel == "generic":
+              payload = {"text": text, "healthUrl": health_url, "runUrl": run_url}
+          else:
+              payload = {"msgtype": "text", "text": {"content": text}}
+          req = urllib.request.Request(
+              os.environ["ALERT_WEBHOOK_URL"],
+              data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=10) as resp:
+              print(f"告警已发送（channel={channel}, status={resp.status}）")
+          PY

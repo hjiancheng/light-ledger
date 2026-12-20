@@ -9,19 +9,9 @@ import {
   type AiProviderId,
 } from './ai-providers';
 import { badRequest } from './http';
+import type { PublicAiSettings, SaveAiSettingsInput } from './ai-settings-types';
 
-export type AiMode = 'user' | 'server' | 'mock';
-
-export interface PublicAiSettings {
-  configured: boolean;
-  mode: AiMode;
-  provider: AiProviderId | null;
-  providerLabel: string | null;
-  baseUrl: string | null;
-  model: string | null;
-  maskedKey: string | null;
-  updatedAt: string | null;
-}
+export type { AiMode, PublicAiSettings, SaveAiSettingsInput } from './ai-settings-types';
 
 interface UserAiRow {
   user_id: number;
@@ -30,20 +20,14 @@ interface UserAiRow {
   model: string;
   api_key_ciphertext: string;
   api_key_last4: string;
+  enabled: number;
   updated_at: string;
-}
-
-export interface SaveAiSettingsInput {
-  provider: AiProviderId;
-  apiKey?: string;
-  model?: string;
-  baseUrl?: string;
 }
 
 export function getUserAiRow(db: Db, userId: number): UserAiRow | undefined {
   return db
     .prepare(
-      'SELECT user_id, provider, base_url, model, api_key_ciphertext, api_key_last4, updated_at FROM user_ai_settings WHERE user_id = ?',
+      'SELECT user_id, provider, base_url, model, api_key_ciphertext, api_key_last4, enabled, updated_at FROM user_ai_settings WHERE user_id = ?',
     )
     .get(userId) as UserAiRow | undefined;
 }
@@ -61,20 +45,28 @@ function buildUserConfig(row: UserAiRow): LlmConfig | null {
   };
 }
 
-/** 当前请求实际生效的 LLM 配置：用户自己的 Key 优先；否则回退服务器环境变量/规则模式 */
+/**
+ * 当前请求实际生效的 LLM 配置：
+ * - 用户已保存 Key 且「大模型调用」处于开启 → 用用户自己的配置（覆盖全局 LLM_MOCK）
+ * - 用户已暂停大模型调用 → 强制本地规则模式（不请求外部，也不回退服务器默认 Key）
+ * - 未保存 / 解密失败 → 回退服务器环境变量 / 本地规则模式
+ */
 export function getEffectiveLlmConfig(db: Db, userId: number): LlmConfig {
   const row = getUserAiRow(db, userId);
   if (row) {
+    if (row.enabled !== 1) {
+      return { ...getLlmConfig(), mock: true, apiKey: '' };
+    }
     const cfg = buildUserConfig(row);
     if (cfg) return cfg;
   }
   return getLlmConfig();
 }
 
-/** 测试连接等场景：只取用户自己的配置，未配置返回 null */
+/** 测试连接等场景：只取已开启的大模型配置，未配置或已暂停返回 null */
 export function getUserLlmConfig(db: Db, userId: number): LlmConfig | null {
   const row = getUserAiRow(db, userId);
-  if (!row) return null;
+  if (!row || row.enabled !== 1) return null;
   return buildUserConfig(row);
 }
 
@@ -85,9 +77,11 @@ export function getPublicAiSettings(db: Db, userId: number): PublicAiSettings {
     const plain = decryptApiKey(row.api_key_ciphertext);
     if (plain) {
       const preset = getAiProvider(row.provider);
+      const enabled = row.enabled === 1;
       return {
         configured: true,
-        mode: 'user',
+        mode: enabled ? 'user' : 'paused',
+        enabled,
         provider: row.provider,
         providerLabel: preset?.label ?? row.provider,
         baseUrl: row.base_url,
@@ -101,6 +95,7 @@ export function getPublicAiSettings(db: Db, userId: number): PublicAiSettings {
   return {
     configured: false,
     mode: global.mock || !global.apiKey ? 'mock' : 'server',
+    enabled: false,
     provider: null,
     providerLabel: null,
     baseUrl: null,
@@ -116,6 +111,19 @@ function validateApiKey(raw: string): string {
     throw badRequest('API Key 格式不正确（长度 8–200 位，不能包含空格或换行）');
   }
   return key;
+}
+
+function customHostWhitelist(): string[] {
+  return (process.env.AI_CUSTOM_API_HOSTS ?? '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function isCustomHostAllowed(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (process.env.NODE_ENV !== 'production' && isLocalHostname(host)) return true;
+  return customHostWhitelist().includes(host);
 }
 
 export function saveUserAiSettings(db: Db, userId: number, input: SaveAiSettingsInput): PublicAiSettings {
@@ -148,6 +156,9 @@ export function saveUserAiSettings(db: Db, userId: number, input: SaveAiSettings
     if (!isHttps && !allowLocalHttp) {
       throw badRequest('自定义 Base URL 必须使用 https://（本地调试可用 http://localhost 或 127.0.0.1）');
     }
+    if (!isCustomHostAllowed(parsed.hostname)) {
+      throw badRequest('该自定义服务地址不在白名单中：请改用预设服务商，或在服务端 AI_CUSTOM_API_HOSTS 中配置域名白名单');
+    }
     baseUrl = normalized;
     model = (input.model ?? '').trim();
     if (!model) throw badRequest('请填写模型名称');
@@ -159,17 +170,30 @@ export function saveUserAiSettings(db: Db, userId: number, input: SaveAiSettings
 
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO user_ai_settings (user_id, provider, base_url, model, api_key_ciphertext, api_key_last4, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO user_ai_settings (user_id, provider, base_url, model, api_key_ciphertext, api_key_last4, enabled, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        provider = excluded.provider,
        base_url = excluded.base_url,
        model = excluded.model,
        api_key_ciphertext = excluded.api_key_ciphertext,
        api_key_last4 = excluded.api_key_last4,
+       enabled = 1,
        updated_at = excluded.updated_at`,
   ).run(userId, input.provider, baseUrl, model, cipher, last4, now);
 
+  return getPublicAiSettings(db, userId);
+}
+
+/** 开启 / 暂停用户自己的大模型调用（保留已保存的 Key） */
+export function setUserAiEnabled(db: Db, userId: number, enabled: boolean): PublicAiSettings {
+  const existing = getUserAiRow(db, userId);
+  if (!existing) throw badRequest('还没有保存自己的 API Key，请先保存后再切换大模型调用');
+  db.prepare('UPDATE user_ai_settings SET enabled = ?, updated_at = ? WHERE user_id = ?').run(
+    enabled ? 1 : 0,
+    new Date().toISOString(),
+    userId,
+  );
   return getPublicAiSettings(db, userId);
 }
 

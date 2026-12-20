@@ -76,6 +76,31 @@ describe('AI 快记 —— 分类建议（规则桩）', () => {
     if (taxi.ok) expect(taxi.draft.suggestedCategory).toBeUndefined();
   });
 
+  it('默认分类被重命名后（systemKey 仍为 food），规则仍命中改名后的分类、不再建议新建原名称', () => {
+    const cats: RuleCategory[] = CATS.map((c) =>
+      c.id === 1 ? { ...c, name: '吃饭', systemKey: 'food' } : c,
+    );
+    const res = parseWithRules('午饭 15', cats, TODAY);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.draft.categoryId).toBe(1);
+      expect(res.draft.categoryName).toBe('吃饭');
+      expect(res.draft.suggestedCategory).toBeUndefined();
+    }
+  });
+
+  it('输入直接出现改名后的默认分类名（吃饭）时也能直接命中', () => {
+    const cats: RuleCategory[] = CATS.map((c) =>
+      c.id === 1 ? { ...c, name: '吃饭', systemKey: 'food' } : c,
+    );
+    const res = parseWithRules('吃饭 20', cats, TODAY);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.draft.categoryId).toBe(1);
+      expect(res.draft.categoryName).toBe('吃饭');
+    }
+  });
+
   it('默认分类被用户删除后，规则命中的分类改为「其他」并建议新建同名分类', () => {
     const cats = CATS.filter((c) => !(c.name === '交通' && c.type === 'expense'));
     const res = parseWithRules('打车 12.5', cats, TODAY);

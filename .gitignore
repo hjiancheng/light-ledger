@@ -14,6 +14,7 @@ out/
 data/*.sqlite
 data/*.sqlite-*
 data/*.db
+data/e2e.sqlite
 
 # logs / coverage / test output
 *.log
@@ -33,5 +34,5 @@ Thumbs.db
 # generated fallback session secret (when SESSION_SECRET is not configured)
 .session_secret
 
-# generated fallback session secret (when SESSION_SECRET is not configured)
-.session_secret
+# SQLite 备份快照
+backups/

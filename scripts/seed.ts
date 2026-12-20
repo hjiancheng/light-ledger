@@ -18,6 +18,8 @@ const DEMO_NICKNAME = process.env.SEED_DEMO_NICKNAME ?? "演示同学";
 
 interface SampleTx {
   category: string;
+  /** 默认分类稳定标识：即使分类被改名也能找到它 */
+  systemKey: string;
   type: "expense" | "income";
   amountCents: number;
   note: string;
@@ -28,6 +30,7 @@ interface SampleTx {
 const SAMPLE_TRANSACTIONS: SampleTx[] = [
   {
     category: "生活费",
+    systemKey: "living",
     type: "income",
     amountCents: 200000,
     note: "本月生活费",
@@ -35,6 +38,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
   },
   {
     category: "餐饮",
+    systemKey: "food",
     type: "expense",
     amountCents: 1500,
     note: "食堂午饭",
@@ -42,6 +46,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
   },
   {
     category: "交通",
+    systemKey: "transport",
     type: "expense",
     amountCents: 400,
     note: "地铁",
@@ -49,6 +54,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
   },
   {
     category: "餐饮",
+    systemKey: "food",
     type: "expense",
     amountCents: 1300,
     note: "奶茶",
@@ -56,6 +62,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
   },
   {
     category: "学习",
+    systemKey: "study",
     type: "expense",
     amountCents: 5800,
     note: "教材",
@@ -103,7 +110,7 @@ function main(): void {
 
   if (txCount.n === 0) {
     const findCategory = db.prepare(
-      "SELECT id FROM categories WHERE user_id = ? AND type = ? AND name = ?",
+      "SELECT id FROM categories WHERE user_id = ? AND type = ? AND (system_key = ? OR name = ?) ORDER BY (system_key = ?) DESC, id ASC LIMIT 1",
     );
     const insertTx = db.prepare(
       `INSERT INTO transactions (user_id, category_id, type, amount_cents, note, occurred_at)
@@ -112,8 +119,13 @@ function main(): void {
 
     const insertSamples = db.transaction(() => {
       for (const item of SAMPLE_TRANSACTIONS) {
-        const cat = findCategory.get(userId, item.type, item.category) as
-          { id: number } | undefined;
+        const cat = findCategory.get(
+          userId,
+          item.type,
+          item.systemKey,
+          item.category,
+          item.systemKey,
+        ) as { id: number } | undefined;
         if (!cat) continue;
         insertTx.run(
           userId,

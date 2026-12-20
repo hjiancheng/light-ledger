@@ -5,6 +5,8 @@ const securityHeaders = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+  // HSTS：仅在 HTTPS 下被浏览器采纳；明文 HTTP 访问会被浏览器忽略，配合后续 HTTPS 反向代理生效
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
 ];
 
 if (process.env.NODE_ENV === 'production') {

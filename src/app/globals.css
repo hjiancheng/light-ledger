@@ -66,3 +66,13 @@ body {
     @apply mt-1 text-xs text-danger;
   }
 }
+
+/* 键盘 Tab 焦点可见性：按钮与链接统一墨绿描边；输入框保留自身 focus ring */
+:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.input:focus-visible {
+  outline: none;
+}

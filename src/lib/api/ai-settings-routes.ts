@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import type { LlmConfig } from '../config';
-import { badRequest, jsonResponse, readJsonBody, unauthorized } from '../http';
+import { AppError, badRequest, jsonResponse, readJsonBody, unauthorized } from '../http';
 import {
   deleteUserAiSettings,
   getPublicAiSettings,
   getUserLlmConfig,
   saveUserAiSettings,
+  setUserAiEnabled,
 } from '../user-ai';
+import { checkAiTestRateLimit } from '../ai-test-rate-limit';
 import type { Ctx, RouteDef } from './types';
 
 const providerSchema = z.enum(['deepseek', 'qwen', 'zhipu', 'kimi', 'custom'], {
@@ -18,6 +20,10 @@ const putSchema = z.object({
   apiKey: z.string().max(200, 'API Key 过长').optional(),
   model: z.string().max(60, '模型名称过长').optional(),
   baseUrl: z.string().max(200, 'Base URL 过长').optional(),
+});
+
+const patchSchema = z.object({
+  enabled: z.boolean({ required_error: '请指定 enabled（开启 / 暂停）' }),
 });
 
 function uid(ctx: Ctx): number {
@@ -94,6 +100,15 @@ export const aiSettingsRoutes: RouteDef[] = [
     },
   },
   {
+    method: 'PATCH',
+    path: '/api/ai/settings',
+    handler: async (ctx: Ctx) => {
+      const userId = uid(ctx);
+      const body = patchSchema.parse(await readJsonBody(ctx.request));
+      return jsonResponse({ data: setUserAiEnabled(ctx.db, userId, body.enabled) });
+    },
+  },
+  {
     method: 'DELETE',
     path: '/api/ai/settings',
     handler: async (ctx: Ctx) => {
@@ -107,7 +122,10 @@ export const aiSettingsRoutes: RouteDef[] = [
     handler: async (ctx: Ctx) => {
       const userId = uid(ctx);
       const cfg = getUserLlmConfig(ctx.db, userId);
-      if (!cfg) throw badRequest('请先保存自己的 API Key 再测试连接');
+      if (!cfg) throw badRequest('请先开启并保存自己的 API Key 再测试连接');
+      if (!checkAiTestRateLimit(userId)) {
+        throw new AppError(429, 'AI_TEST_RATE_LIMITED', '测试连接太频繁了，请稍后再试（每 10 分钟最多 5 次）');
+      }
       return jsonResponse(await testConnection(cfg));
     },
   },

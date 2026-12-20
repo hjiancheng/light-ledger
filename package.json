@@ -13,7 +13,11 @@
     "test:watch": "vitest",
     "migrate": "tsx scripts/migrate.ts",
     "seed": "tsx scripts/seed.ts",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "backup": "tsx scripts/backup.ts",
+    "restore": "tsx scripts/restore.ts",
+    "test:e2e": "npm run build && playwright test",
+    "start:e2e": "next start -H 127.0.0.1 -p 3100"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -22,6 +26,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

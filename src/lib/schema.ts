@@ -1,4 +1,4 @@
-/** 数据库结构（与 migrations/001_init.sql 保持一致） */
+/** 数据库最新结构（全新库直接按此创建；旧库的列升级见 src/lib/schema-upgrades.ts） */
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS categories (
   name       TEXT    NOT NULL,
   type       TEXT    NOT NULL CHECK (type IN ('expense','income')),
   is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
+  -- 默认分类的稳定标识（food / transport / ...），重命名后 AI 规则仍能命中；自定义分类为 NULL
+  system_key TEXT,
   created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (user_id, type, name COLLATE NOCASE)
 );
@@ -73,7 +75,13 @@ CREATE TABLE IF NOT EXISTS user_ai_settings (
   model              TEXT    NOT NULL,
   api_key_ciphertext TEXT    NOT NULL,
   api_key_last4      TEXT    NOT NULL DEFAULT '',
+  enabled            INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
   created_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  name       TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
 );
 `;

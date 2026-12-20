@@ -10,6 +10,7 @@ interface Cat {
   id: number;
   name: string;
   type: 'expense' | 'income';
+  systemKey?: string | null;
 }
 
 async function getCategories(cookie: string): Promise<Cat[]> {
@@ -105,6 +106,36 @@ describe('AI 快记分类建议 —— 规则模式与自动创建分类闭环',
     });
     expect(saved.status).toBe(201);
     expect(saved.json?.data.category).toMatchObject({ id: newId, name: '运动健身' });
+  });
+
+  it('重命名默认分类「餐饮」为「吃饭」后 AI 仍命中「吃饭」；删除后建议补建「餐饮」', async () => {
+    const user = await registerUser('sug6@example.com');
+    const cats = await getCategories(user.cookie);
+    const food = cats.find((c) => c.name === '餐饮' && c.type === 'expense')!;
+    expect(food.systemKey).toBe('food');
+
+    const renamed = await api('PATCH', `/api/categories/${food.id}`, {
+      cookie: user.cookie,
+      body: { name: '吃饭' },
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.json?.data).toMatchObject({ name: '吃饭', systemKey: 'food' });
+
+    const afterRename = await api('POST', '/api/ai/parse', { cookie: user.cookie, body: { text: '午饭 15' } });
+    expect(afterRename.status).toBe(200);
+    expect(afterRename.json?.ok).toBe(true);
+    expect(afterRename.json?.draft.categoryId).toBe(food.id);
+    expect(afterRename.json?.draft.categoryName).toBe('吃饭');
+    expect(afterRename.json?.draft.suggestedCategory).toBeUndefined();
+
+    const removed = await api('DELETE', `/api/categories/${food.id}`, { cookie: user.cookie });
+    expect(removed.status).toBe(204);
+
+    const afterDelete = await api('POST', '/api/ai/parse', { cookie: user.cookie, body: { text: '午饭 15' } });
+    expect(afterDelete.status).toBe(200);
+    expect(afterDelete.json?.ok).toBe(true);
+    expect(afterDelete.json?.draft.categoryName).toBe('其他');
+    expect(afterDelete.json?.draft.suggestedCategory).toEqual({ name: '餐饮', type: 'expense' });
   });
 
   it('建议创建的分类属于当前用户，不影响其他用户', async () => {

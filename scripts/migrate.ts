@@ -1,27 +1,17 @@
 /**
- * 幂等数据库迁移：重复执行不会报错、不会丢数据。
+ * 幂等数据库迁移：先由 openDb() 完成结构升级，再按顺序执行 migrations/*.sql 并写入 schema_migrations 版本表。
  * 用法：npm run migrate（容器内 docker compose exec app npm run migrate）
  */
 import fs from "node:fs";
 import path from "node:path";
 import { closeAllDbs, openDb, resolveDbPath } from "../src/lib/db";
+import { listAppliedMigrations, runSqlMigrations } from "../src/lib/migrate";
 
 function main(): void {
   const db = openDb();
   const migrationsDir = path.resolve(process.cwd(), "migrations");
-  const applied: string[] = [];
-
-  if (fs.existsSync(migrationsDir)) {
-    const files = fs
-      .readdirSync(migrationsDir)
-      .filter((name) => name.endsWith(".sql"))
-      .sort();
-    for (const file of files) {
-      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
-      db.exec(sql);
-      applied.push(file);
-    }
-  }
+  const result = runSqlMigrations(db, migrationsDir);
+  const appliedAll = listAppliedMigrations(db);
 
   const tables = db
     .prepare(
@@ -30,8 +20,11 @@ function main(): void {
     .all() as Array<{ name: string }>;
 
   console.log(
-    `[migrate] 数据库已就绪：${resolveDbPath()}（应用 ${applied.length} 个迁移文件，共 ${tables.length} 张表）`,
+    `[migrate] 数据库已就绪：${resolveDbPath()}（本次应用 ${result.applied.length} 个，跳过 ${result.skipped.length} 个已记录迁移；共记录 ${appliedAll.length} 个版本，${tables.length} 张表）`,
   );
+  if (!fs.existsSync(migrationsDir)) {
+    console.warn(`[migrate] 未找到 migrations 目录：${migrationsDir}`);
+  }
   closeAllDbs();
 }
 

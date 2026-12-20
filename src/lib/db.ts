@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SCHEMA_SQL } from './schema';
+import { applySchemaUpgrades } from './schema-upgrades';
 
 type SqlParam = string | number | bigint | null;
 
@@ -86,16 +87,23 @@ export function openDb(dbPath?: string): Db {
 
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   const db = new Db(abs);
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
-  db.exec(SCHEMA_SQL);
+  try {
+    db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
+    db.exec(SCHEMA_SQL);
+    applySchemaUpgrades(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   cache.set(abs, db);
   return db;
 }
 
 export function migrate(db: Db): void {
   db.exec(SCHEMA_SQL);
+  applySchemaUpgrades(db);
 }
 
 export function closeAllDbs(): void {

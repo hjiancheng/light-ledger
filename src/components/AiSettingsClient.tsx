@@ -1,19 +1,11 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { apiFetch } from '@/lib/api-client';
 import { AI_PROVIDERS, getAiProvider, type AiProviderId } from '@/lib/ai-providers';
+import type { PublicAiSettings } from '@/lib/ai-settings-types';
 
-interface SettingsView {
-  configured: boolean;
-  mode: 'user' | 'server' | 'mock';
-  provider: AiProviderId | null;
-  providerLabel: string | null;
-  baseUrl: string | null;
-  model: string | null;
-  maskedKey: string | null;
-  updatedAt: string | null;
-}
+type SettingsView = PublicAiSettings;
 
 const TEST_REASON_TEXT: Record<string, string> = {
   timeout: '请求超时（8 秒），请检查网络或服务商状态。',
@@ -21,14 +13,14 @@ const TEST_REASON_TEXT: Record<string, string> = {
   invalid_output: '服务商返回内容异常，可能是模型或接口不兼容。',
 };
 
-export default function AiSettingsClient() {
-  const [settings, setSettings] = useState<SettingsView | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-
-  const [provider, setProvider] = useState<AiProviderId>('deepseek');
-  const [model, setModel] = useState('deepseek-chat');
-  const [baseUrl, setBaseUrl] = useState('');
+export default function AiSettingsClient({ initialSettings }: { initialSettings: SettingsView }) {
+  const [settings, setSettings] = useState<SettingsView>(initialSettings);
+  const initialProvider: AiProviderId = initialSettings.provider ?? 'deepseek';
+  const [provider, setProvider] = useState<AiProviderId>(initialProvider);
+  const [model, setModel] = useState(
+    initialSettings.model ?? getAiProvider(initialProvider)?.defaultModel ?? 'deepseek-chat',
+  );
+  const [baseUrl, setBaseUrl] = useState(initialSettings.baseUrl ?? '');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
 
@@ -36,34 +28,13 @@ export default function AiSettingsClient() {
   const [saveError, setSaveError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const [toggling, setToggling] = useState(false);
+
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await apiFetch<{ data: SettingsView }>('/api/ai/settings');
-        if (cancelled) return;
-        setSettings(res.data);
-        if (res.data.configured && res.data.provider) {
-          setProvider(res.data.provider);
-          setModel(res.data.model ?? '');
-          setBaseUrl(res.data.baseUrl ?? '');
-        }
-      } catch (err) {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : '加载设置失败，请刷新重试');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const preset = getAiProvider(provider);
 
@@ -122,6 +93,32 @@ export default function AiSettingsClient() {
     }
   }
 
+  async function handleToggle() {
+    if (!settings.configured || toggling) return;
+    const next = !settings.enabled;
+    setToggling(true);
+    setSaveError('');
+    setNotice('');
+    setTestResult(null);
+    try {
+      const res = await apiFetch<{ data: SettingsView }>('/api/ai/settings', {
+        method: 'PATCH',
+        body: { enabled: next },
+      });
+      setSettings(res.data);
+      setConfirmClear(false);
+      setNotice(
+        next
+          ? `已开启大模型调用：${res.data.providerLabel ?? ''} · ${res.data.model ?? ''} 将在 AI 快记和账单分析中生效。`
+          : '已暂停大模型调用：不会再请求外部模型，AI 快记与账单分析改走本地规则；已保存的 Key 会保留，随时可以重新开启。',
+      );
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : '切换失败，请重试');
+    } finally {
+      setToggling(false);
+    }
+  }
+
   async function handleTest() {
     setTesting(true);
     setTestResult(null);
@@ -166,32 +163,6 @@ export default function AiSettingsClient() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="space-y-5">
-        <header>
-          <p className="text-xs text-muted">我的账本</p>
-          <h1 className="mt-1 text-2xl font-medium tracking-tight">设置</h1>
-        </header>
-        <p className="card px-5 py-10 text-center text-sm text-muted">设置加载中…</p>
-      </div>
-    );
-  }
-
-  if (loadError || !settings) {
-    return (
-      <div className="space-y-5">
-        <header>
-          <p className="text-xs text-muted">我的账本</p>
-          <h1 className="mt-1 text-2xl font-medium tracking-tight">设置</h1>
-        </header>
-        <p role="alert" className="card px-5 py-10 text-center text-sm text-danger">
-          {loadError || '设置加载失败，请刷新重试'}
-        </p>
-      </div>
-    );
-  }
-
   const modeInfo =
     settings.mode === 'user'
       ? {
@@ -199,17 +170,23 @@ export default function AiSettingsClient() {
           badgeCls: 'bg-brand-soft text-brand',
           desc: `当前使用你保存的 Key：${settings.providerLabel ?? ''} · ${settings.model ?? ''}，Key ${settings.maskedKey ?? ''}（仅显示末 4 位）。AI 快记与 AI 账单分析都会优先走你的模型。`,
         }
-      : settings.mode === 'server'
+      : settings.mode === 'paused'
         ? {
-            badge: '使用服务器默认模型',
-            badgeCls: 'bg-subtle text-ink',
-            desc: '你还没有保存自己的 Key，当前使用服务器环境变量配置。保存自己的 Key 后会优先使用你的模型。',
+            badge: '已暂停大模型调用',
+            badgeCls: 'bg-[#FDF1DC] text-amber',
+            desc: `已保存你的 Key（${settings.providerLabel ?? ''} · ${settings.model ?? ''}，Key ${settings.maskedKey ?? ''}），但已暂停调用：不会请求外部模型，AI 快记与账单分析改用本地规则。随时可以重新开启。`,
           }
-        : {
-            badge: '本地规则模式',
-            badgeCls: 'bg-subtle text-muted',
-            desc: '还没有可用的 API Key；保存后 AI 快记与 AI 账单分析会自动改用你的大模型。',
-          };
+        : settings.mode === 'server'
+          ? {
+              badge: '使用服务器默认模型',
+              badgeCls: 'bg-subtle text-ink',
+              desc: '你还没有保存自己的 Key，当前使用服务器环境变量配置。保存自己的 Key 后会优先使用你的模型。',
+            }
+          : {
+              badge: '本地规则模式',
+              badgeCls: 'bg-subtle text-muted',
+              desc: '还没有可用的 API Key；保存后 AI 快记与 AI 账单分析会自动改用你的大模型。',
+            };
 
   const maskedPlaceholder = settings.configured
     ? `已保存 ${settings.maskedKey ?? ''}，留空表示不修改`
@@ -243,6 +220,32 @@ export default function AiSettingsClient() {
           )}
         </div>
       </section>
+
+      {settings.configured && (
+        <section
+          className={`card flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5 ${
+            settings.enabled ? '' : 'border-amber/40'
+          }`}
+        >
+          <div>
+            <h2 className="text-base font-medium">大模型调用开关</h2>
+            <p className={`mt-1 text-xs leading-5 ${settings.enabled ? 'text-muted' : 'text-amber'}`}>
+              {settings.enabled
+                ? '当前已开启：AI 快记与 AI 账单分析会调用你配置的大模型。'
+                : '当前已暂停：不会调用任何大模型，改用本地规则；已保存的 Key 保留，不会丢失。'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleToggle()}
+            disabled={toggling}
+            aria-pressed={settings.enabled}
+            className={settings.enabled ? 'btn-danger px-4 py-2' : 'btn-primary px-4 py-2'}
+          >
+            {toggling ? '切换中…' : settings.enabled ? '暂停大模型调用' : '开启大模型调用'}
+          </button>
+        </section>
+      )}
 
       <form onSubmit={handleSave} className="card p-4 sm:p-5" noValidate>
         <h2 className="text-base font-medium">接入我的 API Key</h2>
@@ -287,7 +290,7 @@ export default function AiSettingsClient() {
             />
             <p className="mt-1 text-xs text-muted">
               实际请求地址为 <span className="break-all">{baseUrl.trim().replace(/\/+$/, '') || 'https://...'}/chat/completions</span>
-              ；正式环境仅支持 https，本地调试可用 http://localhost 或 127.0.0.1。
+              ；正式环境仅支持 https 且域名需在服务端 AI_CUSTOM_API_HOSTS 白名单中，本地调试可用 http://localhost 或 127.0.0.1。个人使用建议直接选择预设服务商。
             </p>
           </div>
         )}
@@ -371,12 +374,18 @@ export default function AiSettingsClient() {
 
         <div className="mt-6 flex flex-wrap items-center gap-2">
           <button type="submit" disabled={saving} className="btn-primary px-5 py-2.5">
-            {saving ? '保存中…' : settings.configured ? '保存修改' : '保存并启用'}
+            {saving
+              ? '保存中…'
+              : settings.configured
+                ? settings.enabled
+                  ? '保存修改'
+                  : '保存并重新开启'
+                : '保存并启用'}
           </button>
           <button
             type="button"
             onClick={() => void handleTest()}
-            disabled={!settings.configured || testing}
+            disabled={!settings.configured || !settings.enabled || testing}
             className="btn-ghost px-4 py-2.5"
           >
             {testing ? '测试中…' : '测试连接'}
@@ -412,6 +421,11 @@ export default function AiSettingsClient() {
           )}
         </div>
 
+        {settings.configured && !settings.enabled && (
+          <p className="mt-3 text-xs leading-5 text-amber">
+            已暂停大模型调用：测试连接暂不可用；点击上方「开启大模型调用」或此处「保存并重新开启」即可恢复。
+          </p>
+        )}
         <p className="mt-4 text-xs leading-5 text-muted">
           安全说明：Key 仅以 AES-256-GCM 加密形式保存在服务端数据库，接口与页面只回显末 4 位；不会写入前端代码、仓库或日志。清除后立即恢复为服务器默认配置 / 本地规则模式。
         </p>

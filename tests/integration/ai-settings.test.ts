@@ -71,6 +71,7 @@ describe('用户大模型 API Key 设置 —— 增删查与安全', () => {
     expect(res.json?.data).toEqual({
       configured: false,
       mode: 'mock',
+      enabled: false,
       provider: null,
       providerLabel: null,
       baseUrl: null,
@@ -92,6 +93,7 @@ describe('用户大模型 API Key 设置 —— 增删查与安全', () => {
     expect(saved.json?.data).toMatchObject({
       configured: true,
       mode: 'user',
+      enabled: true,
       provider: 'custom',
       providerLabel: '自定义（OpenAI 兼容）',
       baseUrl: stub.url,
@@ -318,5 +320,157 @@ describe('用户大模型 Key 实际生效 —— 覆盖全局 LLM_MOCK=1 且互
     expect(fail.status).toBe(200);
     expect(fail.json).toEqual({ ok: false, reason: 'upstream_error' });
     expect(fail.text).not.toContain(USER_KEY);
+  });
+
+  it('大模型开关：暂停后保留 Key 但停止调用并按本地规则处理，重新开启后恢复调用', async () => {
+    stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({
+                  type: 'expense',
+                  amount: '20',
+                  category: '餐饮',
+                  occurredAt: '2026-12-20',
+                  note: '模型解析的午饭',
+                  confidence: 0.93,
+                }),
+              },
+              finish_reason: 'stop',
+            },
+          ],
+        }),
+      );
+    });
+    const u = await registerUser('toggle1@example.com');
+    await api('PUT', '/api/ai/settings', {
+      cookie: u.cookie,
+      body: { provider: 'custom', apiKey: USER_KEY, baseUrl: stub.url, model: 'stub-model' },
+    });
+
+    const on = await api('POST', '/api/ai/parse', { cookie: u.cookie, body: { text: '午饭 20' } });
+    expect(on.status).toBe(200);
+    expect(on.json?.draft.note).toBe('模型解析的午饭');
+    expect(stub.calls).toHaveLength(1);
+
+    const pause = await api('PATCH', '/api/ai/settings', { cookie: u.cookie, body: { enabled: false } });
+    expect(pause.status).toBe(200);
+    expect(pause.json?.data).toMatchObject({
+      configured: true,
+      enabled: false,
+      mode: 'paused',
+      maskedKey: '••••••••abcd',
+    });
+    expect(pause.text).not.toContain(USER_KEY);
+
+    const view = await api('GET', '/api/ai/settings', { cookie: u.cookie });
+    expect(view.json?.data).toMatchObject({ enabled: false, mode: 'paused', maskedKey: '••••••••abcd' });
+
+    // 暂停：AI 快记走本地规则，不请求用户模型
+    const pausedParse = await api('POST', '/api/ai/parse', { cookie: u.cookie, body: { text: '打车 12.5' } });
+    expect(pausedParse.status).toBe(200);
+    expect(pausedParse.json?.draft.categoryName).toBe('交通');
+    expect(stub.calls).toHaveLength(1);
+
+    // 暂停：账单分析走本地规则
+    const pausedAnalyze = await api('POST', '/api/ai/analyze', { cookie: u.cookie, body: { month: '2026-12' } });
+    expect(pausedAnalyze.status).toBe(200);
+    expect(pausedAnalyze.json?.source).toBe('rules');
+    expect(stub.calls).toHaveLength(1);
+
+    // 暂停：测试连接也禁止
+    const blockedTest = await api('POST', '/api/ai/settings/test', { cookie: u.cookie });
+    expect(blockedTest.status).toBe(400);
+
+    const resume = await api('PATCH', '/api/ai/settings', { cookie: u.cookie, body: { enabled: true } });
+    expect(resume.status).toBe(200);
+    expect(resume.json?.data).toMatchObject({ enabled: true, mode: 'user' });
+
+    const resumedParse = await api('POST', '/api/ai/parse', { cookie: u.cookie, body: { text: '午饭 20' } });
+    expect(resumedParse.json?.draft.note).toBe('模型解析的午饭');
+    expect(stub.calls).toHaveLength(2);
+  });
+
+  it('大模型开关校验：未配置不能切换、参数必须是布尔值、未登录 401；暂停后保存设置会重新开启', async () => {
+    const u = await registerUser('toggle2@example.com');
+    expect((await api('PATCH', '/api/ai/settings', { cookie: u.cookie, body: { enabled: false } })).status).toBe(400);
+    expect((await api('PATCH', '/api/ai/settings', { body: { enabled: false } })).status).toBe(401);
+
+    await api('PUT', '/api/ai/settings', {
+      cookie: u.cookie,
+      body: { provider: 'deepseek', apiKey: USER_KEY, model: 'deepseek-chat' },
+    });
+    await api('PATCH', '/api/ai/settings', { cookie: u.cookie, body: { enabled: false } });
+    expect((await api('PATCH', '/api/ai/settings', { cookie: u.cookie, body: {} })).status).toBe(400);
+    expect((await api('PATCH', '/api/ai/settings', { cookie: u.cookie, body: { enabled: 'no' } })).status).toBe(400);
+
+    const savedAgain = await api('PUT', '/api/ai/settings', {
+      cookie: u.cookie,
+      body: { provider: 'qwen', apiKey: '', model: 'qwen-turbo' },
+    });
+    expect(savedAgain.status).toBe(200);
+    expect(savedAgain.json?.data).toMatchObject({
+      configured: true,
+      enabled: true,
+      mode: 'user',
+      provider: 'qwen',
+      model: 'qwen-turbo',
+      maskedKey: '••••••••abcd',
+    });
+  });
+
+  it('自定义 Base URL 需命中服务端域名白名单；预设服务商不受影响', async () => {
+    const u = await registerUser('whitelist1@example.com');
+    const blocked = await api('PUT', '/api/ai/settings', {
+      cookie: u.cookie,
+      body: { provider: 'custom', apiKey: USER_KEY, baseUrl: 'https://api.example.com/v1', model: 'm' },
+    });
+    expect(blocked.status).toBe(400);
+    expect(blocked.json?.error.message).toContain('白名单');
+
+    process.env.AI_CUSTOM_API_HOSTS = 'api.example.com, extra.example.com';
+    const ok = await api('PUT', '/api/ai/settings', {
+      cookie: u.cookie,
+      body: { provider: 'custom', apiKey: USER_KEY, baseUrl: 'https://api.example.com/v1', model: 'm' },
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.json?.data.baseUrl).toBe('https://api.example.com/v1');
+
+    const other = await registerUser('whitelist2@example.com');
+    const preset = await api('PUT', '/api/ai/settings', {
+      cookie: other.cookie,
+      body: { provider: 'deepseek', apiKey: USER_KEY, baseUrl: 'https://api.example.com/v1', model: 'deepseek-chat' },
+    });
+    expect(preset.status).toBe(200);
+    expect(preset.json?.data.baseUrl).toBe('https://api.deepseek.com');
+  });
+
+  it('测试连接限流：同一用户 10 分钟内最多 5 次，第 6 次 429；不影响其他用户', async () => {
+    stub = await startStub();
+    const u = await registerUser('limit1@example.com');
+    await api('PUT', '/api/ai/settings', {
+      cookie: u.cookie,
+      body: { provider: 'custom', apiKey: USER_KEY, baseUrl: stub.url, model: 'stub-model' },
+    });
+    for (let i = 0; i < 5; i += 1) {
+      const res = await api('POST', '/api/ai/settings/test', { cookie: u.cookie });
+      expect(res.status).toBe(200);
+      expect(res.json?.ok).toBe(true);
+    }
+    const sixth = await api('POST', '/api/ai/settings/test', { cookie: u.cookie });
+    expect(sixth.status).toBe(429);
+    expect(sixth.json?.error.code).toBe('AI_TEST_RATE_LIMITED');
+
+    const other = await registerUser('limit2@example.com');
+    await api('PUT', '/api/ai/settings', {
+      cookie: other.cookie,
+      body: { provider: 'custom', apiKey: USER_KEY, baseUrl: stub.url, model: 'stub-model' },
+    });
+    const otherRes = await api('POST', '/api/ai/settings/test', { cookie: other.cookie });
+    expect(otherRes.status).toBe(200);
   });
 });

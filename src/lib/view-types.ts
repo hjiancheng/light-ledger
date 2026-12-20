@@ -3,6 +3,8 @@ export interface CategoryView {
   name: string;
   type: 'expense' | 'income';
   isDefault: boolean;
+  /** 默认分类的稳定标识（重命名后不变）；自定义分类为 null */
+  systemKey?: string | null;
 }
 
 export interface TxView {
