@@ -10,14 +10,14 @@
 
 ## 状态
 
-🚧 功能、测试与工程加固已完成（19 个测试文件 122 项 + Playwright E2E 5 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
+🚧 功能、测试与工程加固已完成（20 个测试文件 127 项 + 默认 E2E 5 条 + 真实大模型模式 E2E 2 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
 
 ## 核心功能（3 核心 + 1 亮点）
 
 1. **收支记录**：记一笔 / 编辑 / 删除；按月份、类型、分类、关键词筛选与分页；金额以整数「分」存储，最多两位小数。
 2. **月度预算与提醒**：总预算与分类预算；正常（<80%）/ 预警（80%–100%）/ 超支（>100%，恰好等于预算不算超支）三态进度条。
 3. **统计与导出**：当月收入 / 支出 / 结余、支出分类占比、每日支出趋势（补零到当月天数）；CSV 导出（UTF-8 BOM + 公式注入防护）。
-4. **亮点 · AI 记账助手（一句话快记 / 懒人模式）**：输入「午饭 15」「昨天 奶茶 ¥9」自动解析成草稿并**一次填好全部表单字段**（类型、金额、分类、日期、备注）；可先核对再保存（`/api/ai/parse` 本身**不落库**），也可直接点「识别并保存」一步完成识别、入账并跳转账单（若 AI 建议新分类会自动创建/复用，保存失败保留表单）。卡片会标明当前识别模式：大模型识别 / 大模型识别 · 服务器默认 / 本地规则识别 / 本地规则 · 已暂停大模型；DeepSeek 超时 8 秒，超时 / 上游失败 / 非法输出 / 低置信度一律 `fallback:true` 回退手工表单；无 Key、暂停或 `LLM_MOCK=1` 时本地规则仍可一键代填（含「收入 / 到账 / 赚了」等通用收入表达，不会再误判为支出），离线可测可演示。
+4. **亮点 · AI 记账助手（一句话快记 / 懒人模式）**：输入「午饭 15」「昨天 奶茶 ¥9」自动解析成草稿并**一次填好全部表单字段**（类型、金额、分类、日期、备注）；可先核对再保存（`/api/ai/parse` 本身**不落库**），也可直接点「识别并保存」一步完成识别、入账并跳转账单（若 AI 建议新分类会自动创建/复用，保存失败保留表单）。卡片会标明当前识别模式：大模型识别 / 大模型识别 · 服务器默认 / 本地规则识别 / 本地规则 · 已暂停大模型；真实模型不知道今天日期时会把日期编成往年（如 `2025-06-11`），已在提示词注入「今天」并由服务端校验（只接受今天往前 366 天内，否则回落今天），保存后自动跳到记录所在月份，不会再出现"存了却看不到"；模型返回「其他」+ 新分类名时也会带出「＋ 添加并使用」建议。DeepSeek 超时 8 秒，超时 / 上游失败 / 非法输出 / 低置信度一律 `fallback:true` 回退手工表单；无 Key、暂停或 `LLM_MOCK=1` 时本地规则仍可一键代填（含「收入 / 到账 / 赚了」等通用收入表达，不会再误判为支出），离线可测可演示。
 5. **账号与安全**：注册 / 登录 / 登出、scrypt 密码哈希、HttpOnly 会话 Cookie、登录限流、严格用户数据隔离（越权统一 404）。
 6. **AI 自动账单分析**：统计页自动生成月度「财务健康度」评分、收支/预算/环比/支出大头等洞察与可执行建议；`POST /api/ai/analyze` 只发送聚合指标（不含备注原文），DeepSeek 超时/失败/输出非法时自动回退本地规则分析并在界面标注「本地规则兜底」。
 7. **自定义分类与 AI 分类建议**：分类管理页 `/categories` 支持新增 / 重命名 / 删除支出与收入分类；「记一笔」页可内联「＋ 新建分类」并自动选中；AI 快记遇到现有分类不贴切（如「健身房 30」）时建议新建「运动健身」，用户点「添加并使用」才创建——**建议只是草稿，不会自动写入分类表或交易表**。
@@ -31,10 +31,10 @@
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
-| 测试 | Vitest 3：19 个测试文件、122 个用例（单元 + 接口）+ Playwright E2E 5 条（4 条功能冒烟 + 1 条 375/768/1280 响应式截图回归） |
+| 测试 | Vitest 3：20 个测试文件、127 个用例（单元 + 接口）+ Playwright E2E 5 条（4 条功能冒烟 + 1 条 375/768/1280 响应式截图回归）+ 真实大模型模式 E2E 2 条（本地 OpenAI 兼容桩，覆盖日期纠偏与一键保存） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
-| CI/CD | GitHub Actions：`ci.yml`（quality：lint/typecheck/test/build → e2e：Playwright → main 自动 SSH 部署，任一失败阻止部署）、`rollback.yml`（手动回滚）、`uptime.yml`（每 15 分钟探活，失败可发 Webhook 告警） |
+| CI/CD | GitHub Actions：`ci.yml`（quality：lint/typecheck/test/build → e2e：默认 Playwright + 真实大模型模式 E2E → main 自动 SSH 部署，任一失败阻止部署）、`rollback.yml`（手动回滚）、`uptime.yml`（每 15 分钟探活，失败可发 Webhook 告警） |
 | AI | DeepSeek `deepseek-chat`（OpenAI 兼容接口 `LLM_BASE_URL/chat/completions`），支持本地规则桩 |
 
 ## 本地启动
@@ -57,7 +57,8 @@ npm run typecheck
 npm test                    # vitest run（单元 + 接口）
 npm run build
 npm run test:e2e            # 先 build 再跑 Playwright（独立端口 3100 + data/e2e.sqlite）
-# 本机无 Playwright Chromium 时可复用已安装浏览器：PW_CHANNEL=chrome npm run test:e2e（或 msedge）
+npm run test:e2e:llm        # 真实大模型模式 E2E（本地 OpenAI 兼容桩 9392 + 独立端口 3101 + data/e2e-llm.sqlite）
+# 本机无 Playwright Chromium 时可复用已安装浏览器：PW_CHANNEL=chrome npm run test:e2e（或 msedge），test:e2e:llm 同理
 ```
 
 数据备份与恢复（详见 [docs/ops.md](./docs/ops.md)）：
@@ -96,8 +97,9 @@ qingji/
 │  ├─ instrumentation.ts# 启动时确保数据库表存在
 │  └─ middleware 无（鉴权在服务端页面与 API 路由内完成）
 ├─ migrations/          # 001_init.sql / 002_user_ai_settings.sql / 003_category_system_key_and_ai_toggle.sql（schema_migrations 记录版本）
-├─ scripts/             # migrate.ts / seed.ts / backup.ts / restore.ts / e2e-reset.mjs / package.sh / server/*.sh
-├─ tests/               # tests/unit、tests/integration 与 tests/e2e（Playwright）
+├─ scripts/             # migrate.ts / seed.ts / backup.ts / restore.ts / e2e-reset.mjs / e2e-llm-stub.mjs / package.sh / server/*.sh
+├─ tests/               # tests/unit、tests/integration、tests/e2e 与 tests/e2e-llm（真实大模型模式 Playwright）
+├─ playwright.config.ts / playwright.llm.config.ts  # 默认 E2E 与真实大模型模式 E2E 配置
 ├─ docs/                # deploy.md / ci-cd.md / ops.md / test-report.md / manual-acceptance.md / evidence/（含 responsive/ 三宽度截图）
 └─ .github/workflows/   # ci.yml / rollback.yml / uptime.yml
 ```

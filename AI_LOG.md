@@ -32,6 +32,8 @@
 
 | 16 | 2026-12-20 | 修复本地规则把「收入」误判为支出 | 用户反馈：「如果在我没有调用大模型的情况下，我说我今天收入了30块，他还是会给我识别成支出」 | 复现确认：`INCOME_RULES` 仅覆盖生活费 / 兼职 / 奖学金等关键词，未命中后 `isIncome=false` 进入支出规则并落到支出「其他」。修复：新增通用收入关键词 `收入 / 进账 / 入账 / 到账 / 赚了 / 赚到 / 挣了 / 挣到 / 进钱`；命中且无具体分类时归入收入「其他」（置信度 0.85）；具体收入分类缺失时改回退收入「其他」并建议补建原分类，不再误判支出；支出规则不受影响 | 新增 3 项测试（`llm-rules` 2 + `ai-parse` 1），修复前确认失败、修复后通过；全量 19 文件 122 项通过，lint / typecheck / build 通过；线上预览复测「我今天收入了30块」返回收入 / 其他 / 3000 分 | `fix: recognize generic income phrases in local ai rules`（f26c67c） |
 
+| 17 | 2026-12-20 | 真实大模型下「识别并保存」账目"消失"（模型编造过期日期） | 用户反馈：「用了大模型之后，没有真正保存到记账那里」 | **线上复现定位**：演示账号在预览配置了 DeepSeek Key（`GET /api/ai/settings` → `mode:"user"`）；调用 `POST /api/ai/parse` 两次均返回 `occurredAt:"2025-06-11"`；查询 `GET /api/transactions?month=2025-06` 发现 5 笔测试记录全被存进 2025 年 6 月，而账单页默认查当月 2026-12 → 记录存在但看不到。**修复**：① `callLlmForDraft` 用户消息注入「今天是 YYYY-MM-DD（Asia/Shanghai）」与昨天/前天换算，SYSTEM 提示要求 `occurredAt` 按今天计算；② `normalizeLlmOutput` 新增 `isAcceptableLlmDate`（只接受今天往前 366 天内、允许 +1 天时区，否则回落今天）；③ 「记一笔」页服务端注入 `initialAiMode`，首屏不再闪「本地规则识别」；④ 保存后按记录月份跳转 `/transactions?month=YYYY-MM`，账单页读取该参数；⑤ 修复真实模型按提示返回 `category:"其他" + suggestNewCategory` 时建议被吞的问题 | 新增 5 项 Vitest（`llm-normalize` 3 + `ai-parse` 1 + `category-suggest` 1），修复前确认失败（`expected '2025-06-11' to be '2026-12-20'` 等），修复后全量 20 文件 127 项通过；新增真实大模型模式 E2E（`scripts/e2e-llm-stub.mjs` + `playwright.llm.config.ts` + `tests/e2e-llm/save.spec.ts`）2 条通过，原 E2E 5 条通过；lint / typecheck / build 通过；CI `e2e` job 追加真实大模型 E2E 步骤 | `fix: correct hallucinated llm dates and real-llm one-click save; add real-llm e2e`（2597e3b） |
+
 ## 二、翻车记录（被测试捕获的 AI 缺陷）
 
 ### 翻车 #1：未传 `month` 时导出文件名用成了默认当月
@@ -50,7 +52,7 @@
 - **根因分析**：把「筛选默认值」当成了「请求是否携带 month」，没有区分「默认查询当月」和「文件名规则」两个语义。
 - **我的修正提示词**：「导出文件名按请求是否带 month 决定：带 → light-ledger-YYYY-MM.csv；不带 → light-ledger-all.csv。」
 - **修复提交**：`fd96d76`（`feat: stats api and csv export with formula-injection guard`，同一提交内含 `fix`）
-- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 118 项仍全部通过。
+- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 127 项仍全部通过。
 
 ### 翻车 #2：金额提取正则缺少边界，把超限的 7 位数截成 6 位数
 
@@ -63,12 +65,28 @@
 - **根因分析**：正则没有「前后不能是更长数字/小数的一部分」的约束，`\d{1,6}` 对 7 位数字做了前缀截断匹配。
 - **我的修正提示词**：「金额提取正则补前后边界，避免把 9999999 截成 999999；长数字/多小数应整体不匹配。」
 - **修复提交**：`6795995`（`feat: ai quick-entry with fallback; fix amount extraction boundary`）
-- **回归结果**：修复后 `npm test` → Test Files 10 passed (10)，Tests 61 passed (61)；后续扩充至 65 项仍全部通过。
+- **回归结果**：修复后 `npm test` → Test Files 10 passed (10)，Tests 61 passed (61)；后续扩充至 127 项仍全部通过。
+
+### 翻车 #3：真实大模型把记账日期编造成 2025-06-11，记录"存了却看不到"
+
+- **编号 / 轮次 / 日期**：#3 / 第 17 轮 / 2026-12-20
+- **我的提示词**（摘要）：AI 一句话快记的 SYSTEM 提示只写 `occurredAt(YYYY-MM-DD，时区 Asia/Shanghai)`，既没告诉模型今天日期，服务端也只校验「是不是合法日期」就放行。
+- **AI 的产出**：真实 DeepSeek 返回 `{"type":"expense","amount":"15","category":"餐饮","occurredAt":"2025-06-11","note":"午饭","confidence":0.95}`；`normalizeLlmOutput` 原样接受。
+- **缺陷现象**：线上预览实测 `POST /api/ai/parse` 返回 `occurredAt:"2025-06-11"`；`POST /api/transactions` 返回 201 但记录写进 2025-06；账单页默认查当前月 2026-12，导致 5 笔记录在账本中"消失"，用户反馈"用了大模型之后没有真正保存到记账那里"。
+- **捕获测试**：`tests/unit/llm-normalize.test.ts`（`model 编造过期年份回落为今天`）、`tests/integration/ai-parse.test.ts`（`真实模型编造过期日期（2025-06-11）→ 归一化为今天，保存后当期账单可见`）、`tests/e2e-llm/save.spec.ts`（真实浏览器一键识别并保存后行可见）。
+- **报错原文**：
+  ```
+  AssertionError: expected '2025-06-11' to be '2026-12-20' // Object.is equality
+  ```
+- **根因分析**：大模型没有实时日期概念、会自信编造训练数据里的日期；服务端把"合法日期"误当成"可信日期"。
+- **我的修正提示词**：「调用模型时在用户消息里给出今天日期与昨天/前天换算；服务端只接受今天往前 366 天内的日期，超出回落今天；保存后跳到记录所在月份。」
+- **修复提交**：`2597e3b`（`fix: correct hallucinated llm dates and real-llm one-click save; add real-llm e2e`）
+- **回归结果**：修复前新增用例失败；修复后全量 Vitest 20 文件 127 项通过、默认 E2E 5 条 + 真实大模型模式 E2E 2 条通过；线上预览同步清理了误存到 2025-06 的 5 笔测试记录。
 
 ## 三、迁移与跟进记录
 
-- [x] 第 0–16 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
-- [x] 翻车记录 2 条均为测试真实捕获、保留失败输出并有修复提交与回归结果。
+- [x] 第 0–17 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
+- [x] 翻车记录 3 条均为测试真实捕获、保留失败输出并有修复提交与回归结果（#3 为线上真实大模型复现后固化为自动化测试）。
 - [x] 2026-12-20 发布准备调整：WorkBuddy 发布沙箱安装依赖失败（锁文件 `resolved` 指向 npmmirror 被拒 `EALLOWREMOTE`；本机重装又发现原生模块 better-sqlite3 需 Visual Studio 现场编译失败）→ 锁文件下载地址改为官方 `registry.npmjs.org`，数据库驱动切换为 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 薄封装、移除 better-sqlite3 依赖与 Docker 编译工具）；复验 `npm ci`、lint、typecheck、65 项测试、`next build`、seed 全部通过。
 - [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。
 - [ ] 报告 4.2「提示词记录」建议从本文件挑选：第 4 轮（金额解析与越权）、第 5 轮（预算边界一次通过）、第 6 轮（翻车 #1）、第 7 轮（翻车 #2 + 超时兜底）、第 8 轮（视觉与安全加固）。

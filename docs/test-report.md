@@ -9,9 +9,10 @@
 |---|---|---|
 | `npm run lint` | ✅ 通过 | `eslint . --ext .ts,.tsx --max-warnings=0`，无 error/warning |
 | `npm run typecheck` | ✅ 通过 | `tsc --noEmit`，无错误 |
-| `npm test` | ✅ 通过 | `Test Files 19 passed (19)`、`Tests 122 passed (122)`、`Duration 11.69s` |
+| `npm test` | ✅ 通过 | `Test Files 20 passed (20)`、`Tests 127 passed (127)`、`Duration 12.31s` |
 | `npm run build` | ✅ 通过 | Next.js 16.5.3（Turbopack）构建成功，生成 `/login`、`/transactions`、`/add`、`/stats`、`/categories`、`/settings`、`/health`、`/api/[...path]` 等路由 |
-| `PW_CHANNEL=chrome npx playwright test` | ✅ 通过 | `5 passed (11.6s)`：4 条功能冒烟（smoke.spec.ts：白底主题/焦点、AI 快记建议分类、懒人一键识别并保存、设置页开关）+ 1 条 375/768/1280 三宽度截图回归（responsive.spec.ts）；CI 中以 `npm run test:e2e`（Playwright Chromium）执行 |
+| `PW_CHANNEL=chrome npx playwright test` | ✅ 通过 | `5 passed (11.2s)`：4 条功能冒烟（smoke.spec.ts：白底主题/焦点、AI 快记建议分类、懒人一键识别并保存、设置页开关）+ 1 条 375/768/1280 三宽度截图回归（responsive.spec.ts）；CI 中以 `npm run test:e2e`（Playwright Chromium）执行 |
+| `PW_CHANNEL=chrome npx playwright test -c playwright.llm.config.ts` | ✅ 通过 | `2 passed (6.3s)`：真实大模型模式（本地 OpenAI 兼容桩）：模型编造 2025-06-11 → 归一化为今天 → 「识别并保存」后当期账单可见；`category=其他 + suggestNewCategory` 一键新建分类并保存、收入入账 |
 
 `npm test` 摘要（节选）：
 
@@ -24,20 +25,22 @@
  ✓ tests/integration/transactions.test.ts (10 tests)
  ✓ tests/integration/budgets.test.ts (6 tests)
  ✓ tests/integration/stats-export.test.ts (5 tests)
- ✓ tests/integration/ai-parse.test.ts (10 tests)
+ ✓ tests/integration/ai-parse.test.ts (11 tests)
  ✓ tests/integration/health-errors.test.ts (2 tests)
  ✓ tests/integration/security.test.ts (7 tests)
  ✓ tests/unit/ai-analysis.test.ts (6 tests)
  ✓ tests/integration/ai-analyze.test.ts (7 tests)
  ✓ tests/unit/category-suggest.test.ts (10 tests)
- ✓ tests/integration/category-suggest.test.ts (6 tests)
+ ✓ tests/integration/category-suggest.test.ts (7 tests)
  ✓ tests/unit/ai-key-crypto.test.ts (4 tests)
  ✓ tests/integration/ai-settings.test.ts (13 tests)
  ✓ tests/unit/migrations.test.ts (2 tests)
  ✓ tests/unit/backup.test.ts (3 tests)
 
- Test Files  19 passed (19)
-      Tests  122 passed (122)
+ ✓ tests/unit/llm-normalize.test.ts (3 tests)
+
+ Test Files  20 passed (20)
+      Tests  127 passed (127)
 ```
 
 > 截图（报告图 5-1）建议在终端中执行 `npm test` 后截取「✓ / Test Files / Tests」四行与命令本身；若在 CI 中截图，可在 Actions 的 `Automated tests` 步骤日志中截取同样区域。
@@ -66,6 +69,8 @@
 | 18 | `tests/unit/migrations.test.ts`（2） | 全新库 `migrate` 记录 3 个版本且第二次全部跳过；旧库（无 `system_key`/`enabled` 列）经 `openDb()` 自动补列并回填默认分类标识，AI 设置默认 `enabled=1`，迁移只记录一次 | 单元 | ✅ | ✅ |
 | 19 | `tests/unit/backup.test.ts`（3） | `VACUUM INTO` 快照含已提交数据且 `integrity_check=ok`；同秒备份自动追加序号；超保留份数清理最旧；恢复覆盖目标并清理 `-wal/-shm`；损坏备份拒绝恢复 | 单元 | ✅ | ✅ |
 | 20 | `tests/e2e/smoke.spec.ts` + `tests/e2e/responsive.spec.ts`（5 条） | 真实浏览器：白底主题 + 旧提示移除 + Tab 焦点可见性；AI 快记「健身房 30」→ 一键新建「运动健身」→ 保存入账；懒人模式「昨天 奶茶 9」→ 点「识别并保存」直接入账且显示本地规则识别徽标；设置页保存 Key → 暂停（记一笔页显示「本地规则 · 已暂停大模型」且仍可代填）→ 重新开启 → 清除；375 / 768 / 1280 三宽度无横向滚动并截图留档至 `docs/evidence/responsive/`（18 张） | E2E（Playwright） | ✅ | ✅（job `e2e`） |
+| 21 | `tests/unit/llm-normalize.test.ts`（3）+ `tests/integration/ai-parse.test.ts`（新增 1）+ `tests/integration/category-suggest.test.ts`（新增 1） | 真实大模型输出归一化：编造 2025-06-11 → 今天、昨天/明天保留、缺失回落今天；`category:"其他" + suggestNewCategory` 附带建议、已存在直接选用、精确命中忽略；过期日期模型 → 保存后当月列表可见且失败于 2025-06；上游用户消息包含今天日期 | 单元 / 接口 | ✅ | ✅ |
+| 22 | `tests/e2e-llm/save.spec.ts`（2 条，配置 `playwright.llm.config.ts`） | 真实大模型模式（本地 OpenAI 兼容桩 9392）：首屏即「大模型识别 · 服务器默认」；模型返回 2025-06-11 → 识别并保存后 `/transactions` 当月行可见且日期为今天；`其他 + 运动健身` 一键自动建类入账；收入入账 | E2E（Playwright） | ✅ | ✅（job `e2e` 追加步骤） |
 
 ## 3. 真实缺陷与回归
 
