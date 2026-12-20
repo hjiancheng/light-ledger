@@ -1,0 +1,375 @@
+# 轻记 LightLedger — 产品规格说明书（spec.md）
+
+| 项目 | 内容 |
+|---|---|
+| 产品名称 | 轻记 LightLedger |
+| 版本 | v1.0（2026-12-20） |
+| 选题方向 | 效率工具 |
+| 仓库 | <https://github.com/hjiancheng/light-ledger> |
+| 适用对象 | 大学生（个人生活费管理） |
+
+---
+
+## 1. 定位与痛点
+
+**一句话定位**：为没有记账习惯的大学生提供「一句话记一笔、月底知道钱花哪了」的轻量生活费记账 Web 应用。
+
+**痛点（150 字以内）**：大学生生活费按月到手，花到月底才发现超支；手工记账要选分类、算金额，麻烦到坚持不下来；记账 App 广告多、功能臃肿、数据不在自己手里，校园场景用不上。轻记把「记一笔」压缩成一句话或三步点选，自动汇总预算与统计。
+
+---
+
+## 2. 用户与用户故事
+
+| 编号 | 角色 | 用户故事 | 优先级 |
+|---|---|---|---|
+| US-01 | 游客 | 我想先看到产品是做什么的，再决定是否注册 | P1 |
+| US-02 | 新用户 | 我想用邮箱和密码注册账号，并能立刻登录开始记账 | P0 |
+| US-03 | 记账用户 | 我想用一句话（如「午饭 15」）快速生成一笔草稿，确认后保存 | P0 |
+| US-04 | 记账用户 | 我想按月查看自己的收支明细，并按类型、分类、关键词筛选 | P0 |
+| US-05 | 预算用户 | 我想给本月设置总预算和分类预算，在接近或超过预算时收到提醒 | P0 |
+| US-06 | 回访用户 | 我想看到当月收支汇总、分类占比和每日趋势，并能导出 CSV 对账 | P0 |
+| US-07 | 任意用户 | 我希望只能看到自己的数据，别人不能查看或修改我的账单 | P0 |
+
+---
+
+## 3. 范围
+
+### 3.1 In Scope（本期必做）
+
+1. **登录 / 注册页**：邮箱 + 密码注册、登录、登出；未登录访问业务页跳转登录页。
+2. **记一笔**：金额、类型（支出 / 收入）、分类、日期、备注；顶部「一句话快记」输入框（亮点入口）。
+3. **账单列表**：筛选条（月份、类型、分类、关键词）、汇总条（收入 / 支出 / 结余）、列表、分页、删除二次确认、导出按钮、空状态。
+4. **统计与预算页**：当月汇总、分类占比图、每日支出趋势图；总预算 / 分类预算设置与三色预算条。
+5. **账号与数据隔离**：所有业务接口必须登录；每条数据按 `user_id` 隔离。
+6. **`/health` 健康检查**与统一错误响应、404 / 500 页面。
+
+### 3.2 Out of Scope（本期明确不做）
+
+多币种与汇率、共享账本 / 家庭账本、银行卡或支付账单导入、AI 自学习分类、预算结转、原生 App / 小程序、管理员后台与社区功能、退款/冲正流程、多因素认证。
+
+---
+
+## 4. 功能需求（FR）
+
+### FR-1 注册 / 登录 / 登出
+
+- 输入：邮箱（合法格式、≤254 字符）、密码（≥8 位，且同时含字母和数字）、昵称（可选，≤20 字符）。
+- 密码使用 `bcrypt`（cost ≥ 10）或 Node 内置 `scrypt` 加盐存储，任何日志与响应不出现明文密码或哈希。
+- 登录成功创建会话：生成 32 字节随机 token，数据库只存其 SHA-256 哈希；Cookie 名 `qj_session`，属性 `HttpOnly`、`SameSite=Lax`、`Path=/`、`Max-Age=7 天`，`NODE_ENV=production` 且 `APP_URL` 为 https 时加 `Secure`。
+- 会话有效期 7 天（`SESSION_TTL_DAYS`）；登出删除数据库会话并清 Cookie。
+- 未登录访问页面（`/transactions`、`/stats` 等）302 跳转 `/login`；访问业务 API 返回 `401 UNAUTHENTICATED`。
+- 登录限流：同一 `IP + 邮箱` 每 1 分钟最多 5 次失败尝试，超出返回 `429 RATE_LIMITED`；第 6 次起即便密码正确也拒绝，1 分钟后恢复（内存计数即可，重启清零）。
+- 注册邮箱唯一，不区分大小写；重复返回 `409 EMAIL_TAKEN`。
+
+### FR-2 交易记录（收支 CRUD）
+
+- 字段：`type`（`expense` | `income`）、`amount`、`categoryId`、`note`（≤100 字符，可为空）、`occurredAt`（`YYYY-MM-DD`，默认按 Asia/Shanghai 的今天）。
+- **金额规则**：必须 > 0、≤ 999,999.99、最多两位小数；数据库以整数「分」存储（`amount_cents`，上限 99,999,999）。
+  - 输入接受数字或字符串（如 `15`、`"15.5"`、`"15.55"`、`"15.55"` 前后空白忽略）；拒绝 `0`、负数、`1.234`、`1e3`、`NaN`、超上限值，错误码 `400 VALIDATION_ERROR`。
+  - 解析必须按字符串做「元 → 分」，禁止 `parseFloat(x) * 100`；`0.1 + 0.2` 类计算全部在整数分上进行。
+  - 展示形如 `¥15.55`；负号仅用于「结余」为负时。
+- 分类必须属于当前用户，且分类的 `type` 必须与交易的 `type` 一致，否则 `400 CATEGORY_TYPE_MISMATCH`；分类不存在或属于他人返回 `404 CATEGORY_NOT_FOUND`。
+- 列表查询参数：`month`（`YYYY-MM`，按 `occurred_at` 归属月份，时区无关，因为日期已是 Asia/Shanghai 自然日）、`type`、`categoryId`、`q`（对 `note` 模糊匹配，`LIKE` 转义 `%` `_`）、`page`（默认 1）、`pageSize`（默认 20，最大 100）。
+- 默认排序：`occurred_at DESC, id DESC`。
+- 列表响应附带当前筛选条件下的汇总：`summary: { incomeCents, expenseCents, netCents }`。
+- 只能查看 / 修改 / 删除本人的交易；访问他人交易统一 `404 TRANSACTION_NOT_FOUND`（不泄露资源是否存在）。
+- 删除为物理删除；删除后列表与统计立即反映。
+
+### FR-3 分类
+
+- 每个用户注册时自动获得默认分类：支出（餐饮、交通、购物、学习、娱乐、其他），收入（生活费、兼职、奖学金、其他）。
+- 默认分类与自定义分类行为一致：可改名、可删除（仅当未被任何交易引用）。
+- 新增 / 改名：`name` 1–20 字符、去首尾空白；同一用户同类型下不允许重名（不区分大小写），冲突 `409 CATEGORY_EXISTS`。
+- 删除被交易引用的分类：`409 CATEGORY_IN_USE`；删除预算引用的分类时预算级联删除（`ON DELETE CASCADE`）。
+- 不允许把分类的 `type` 改来改去（本期不提供修改 `type`）。
+
+### FR-4 月度预算与提醒
+
+- 预算维度：`(user_id, month, category_id)`，其中 `category_id IS NULL` 表示当月总预算；`month` 格式 `YYYY-MM`。
+- 金额规则同 FR-2（>0，≤999,999.99，整数分）。
+- 同一用户同月同一维度仅一条预算（新增用 `PUT` 幂等 upsert）。
+- 已用金额：总预算 = 当月该用户全部 `expense` 交易的 `amount_cents` 之和；分类预算 = 当月该分类下 `expense` 之和。**收入不消耗预算。**
+- 状态机（`spent` 为已用金额，`amount` 为预算金额）：
+  - `spent === 0 && 无预算` → `no_budget`（无预算时 `amountCents = null`，不计百分比）。
+  - `spent / amount < 80%` → `normal`。
+  - `80% ≤ spent / amount ≤ 100%` → `warning`。
+  - `spent / amount > 100%` → `exceeded`。**支出恰好等于预算不算超支**（浮点误差不允许出现，用交叉相乘比较整数：`spent * 100 >= amount * 80`、`spent > amount`）。
+- 月份归属：按 `occurred_at` 的 `YYYY-MM` 前缀统计（用户在 Asia/Shanghai 自然日录入）；「今天」取 `Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' })`，不依赖服务器本地时区。
+- 接口：`GET /api/budgets?month=YYYY-MM` 返回该月所有预算（含总预算与分类预算）及计算出的 `spentCents`、`status`、`percent`（保留一位小数；总预算无上限时 `percent=null`）。
+- 前端：记一笔页与账单列表页顶部展示当月总预算进度条（三色：normal 绿 / warning 橙 / exceeded 红），并显示「已用 / 预算」金额。
+
+### FR-5 统计
+
+- `GET /api/stats?month=YYYY-MM` 返回：
+  - `incomeCents`、`expenseCents`、`netCents`（收入 − 支出，可为负）；
+  - `byCategory`：当月支出按分类聚合，`[{ categoryId, name, amountCents, percent }]`，按金额降序；`percent` 为该分类占当月总支出百分比（保留一位小数，0–100）；当月无支出时为空数组；
+  - `daily`：当月每一天（1 号到月末）的支出合计 `{ date: 'YYYY-MM-DD', expenseCents }`，无交易的日期补 0；2 月按实际天数（闰年 29 天）；
+  - 仅统计当前用户、当前月；无数据时各项为 0 / 空数组，不出现 `NaN` 或 500。
+- 统计页展示：三个汇总卡片、分类占比（横向条形或饼图，依赖最少方案）、每日趋势（柱状或折线）。金额带 `¥` 且两位小数；空数据显示空状态文案。
+
+### FR-6 CSV 导出
+
+- `GET /api/export/transactions` 接受与列表相同的 `month / type / categoryId / q` 筛选参数（忽略分页，导出全部匹配记录，按 `occurred_at DESC, id DESC`）。
+- 响应：`Content-Type: text/csv; charset=utf-8`，`Content-Disposition: attachment; filename="light-ledger-YYYY-MM.csv"`（无 `month` 时为 `light-ledger-all.csv`）。
+- 内容：UTF-8 带 BOM（`\uFEFF`）；表头 `日期,类型,分类,金额(元),备注`；类型显示 `支出` / `收入`；金额显示两位小数（如 `15.50`）；字段含逗号/引号/换行时按 CSV 规则双引号包裹并双写引号。
+- **公式注入防护**：对 `备注`、`分类` 等文本字段，若首字符为 `=`、`+`、`-`、`@`、制表符或回车，则在前面加一个英文单引号 `'`。
+- 仅导出当前用户数据；未登录 401。
+
+### FR-7 亮点：AI 一句话记账
+
+- `POST /api/ai/parse`，请求体 `{ "text": "午饭 15" }`。
+- 输入校验：`text` 为 1–200 字符（去首尾空白后非空），超出 `400 VALIDATION_ERROR`；未登录 `401`。
+- 限流：每用户滚动 1 小时最多 20 次成功或失败的解析请求（统计 `ai_calls` 表），超出返回 `429 AI_RATE_LIMITED`。
+- 处理流程：服务端调用 OpenAI 兼容接口（默认 DeepSeek：`POST {LLM_BASE_URL}/chat/completions`，`model=LLM_MODEL`），`temperature=0`，要求模型只输出 JSON：`{ "type": "expense|income", "amount": "15.00", "category": "餐饮", "occurredAt": "YYYY-MM-DD", "note": "午饭", "confidence": 0.9 }`。
+- 超时：`AbortController` 控制，默认 `LLM_TIMEOUT_MS=8000`（测试可注入更小值）。
+- 服务端校验与归一化：`type` 必须合法；`amount` 按字符解析为整数分且落在合法区间；`occurredAt` 非法则取今天；`category` 必须命中当前用户该类型的分类名，否则映射到「其他」；`confidence` 取 0–1。
+- **兜底返回**（HTTP 200，不落库）：
+  - `{ "ok": false, "fallback": true, "reason": "timeout" }` — 超过超时时间或 `AbortError`
+  - `{ "ok": false, "fallback": true, "reason": "upstream_error" }` — 网络错误或上游非 2xx
+  - `{ "ok": false, "fallback": true, "reason": "invalid_output" }` — 非 JSON / 缺字段 / 字段非法
+  - `{ "ok": false, "fallback": true, "reason": "low_confidence" }` — 无法识别金额或 `confidence < 0.5`
+- 成功返回（HTTP 200，**不写 transactions 表**）：`{ "ok": true, "draft": { "type", "amountCents", "categoryId", "categoryName", "occurredAt", "note", "confidence" } }`。
+- `LLM_MOCK=1`（默认值）：不访问外网，使用本地规则桩——正则提取金额（`15`、`15.5`、`¥15`、`15块`）+ 关键词分类 + 「今天 / 昨天」日期；无法提取金额返回 `low_confidence`。保证本地/CI/离线演示稳定。
+- 每次请求写一条 `ai_calls`（`user_id`、`ok`、`fallback_reason`、`latency_ms`、`created_at`），**不保存用户输入原文**。
+- 环境变量 `LLM_API_KEY` 仅服务端读取，不写入任何响应、日志、前端 bundle。
+- 前端：记一笔页「一句话快记」输入框。成功 → 用 `draft` 预填下方表单并提示「AI 已填好，请确认后保存」；回退 → Toast/提示对应原因，打开空白手工表单并保留用户原文在输入框，用户可继续手填。
+
+### FR-8 健康检查
+
+- `GET /health` 无需鉴权。
+- 正常：`200 { "status": "ok", "db": "ok", "time": "<ISO 时间>" }`，其中 `db` 必须执行真实查询（如 `SELECT 1`）。
+- 数据库不可用：`503 { "status": "error", "db": "fail", "time": "<ISO 时间>" }`。
+- 响应不包含环境变量、路径、版本明细等敏感信息（版本可另设 `/api/status` 只读返回 `version` / `uptimeSeconds`）。
+
+---
+
+## 5. 数据模型
+
+SQLite（`better-sqlite3`，WAL 模式，`PRAGMA foreign_keys = ON`）；所有时间戳为 UTC ISO 字符串；金额一律整数分。
+
+```sql
+CREATE TABLE IF NOT EXISTS users (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  email         TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT    NOT NULL,
+  nickname      TEXT    NOT NULL DEFAULT '',
+  created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT    NOT NULL UNIQUE,
+  expires_at TEXT    NOT NULL,
+  created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user    ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       TEXT    NOT NULL,
+  type       TEXT    NOT NULL CHECK (type IN ('expense','income')),
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
+  created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (user_id, type, name COLLATE NOCASE)
+);
+CREATE INDEX IF NOT EXISTS idx_categories_user ON categories(user_id, type);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category_id  INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+  type         TEXT    NOT NULL CHECK (type IN ('expense','income')),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0 AND amount_cents <= 99999999),
+  note         TEXT    NOT NULL DEFAULT '' CHECK (length(note) <= 100),
+  occurred_at  TEXT    NOT NULL CHECK (occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tx_user_date      ON transactions(user_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_tx_user_cat       ON transactions(user_id, category_id);
+CREATE INDEX IF NOT EXISTS idx_tx_user_type_date ON transactions(user_id, type, occurred_at);
+
+CREATE TABLE IF NOT EXISTS budgets (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  month        TEXT    NOT NULL CHECK (month GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+  category_id  INTEGER REFERENCES categories(id) ON DELETE CASCADE,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0 AND amount_cents <= 99999999),
+  created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- SQLite 中 UNIQUE 约束不把 NULL 视为相等，因此总预算用部分唯一索引
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_total    ON budgets(user_id, month)              WHERE category_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_category ON budgets(user_id, month, category_id) WHERE category_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS ai_calls (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ok              INTEGER NOT NULL CHECK (ok IN (0,1)),
+  fallback_reason TEXT,
+  latency_ms      INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ai_calls_user_time ON ai_calls(user_id, created_at);
+```
+
+### 表关系
+
+```
+users 1 ──< sessions
+users 1 ──< categories 1 ──< transactions >── 1 users
+users 1 ──< budgets    >── 0..1 categories
+users 1 ──< ai_calls
+```
+
+---
+
+## 6. API 契约
+
+- 基础路径 `/api`；请求与响应均为 JSON（导出接口除外）；字符编码 UTF-8。
+- 鉴权：Cookie `qj_session`；除 `POST /api/auth/register`、`POST /api/auth/login`、`GET /health` 外均需登录。
+- 统一错误响应体：
+  `{ "error": { "code": "VALIDATION_ERROR", "message": "金额必须大于 0", "details": [ { "field": "amount", "message": "..." } ] } }`（`details` 可选，`message` 面向用户可读）。
+- 通用状态码：`400 VALIDATION_ERROR`、`401 UNAUTHENTICATED`、`404 NOT_FOUND`、`409 CONFLICT`（具体 code 见下）、`429 RATE_LIMITED`、`500 INTERNAL_ERROR`、`503 SERVICE_UNAVAILABLE`。
+
+| 方法 | 路径 | 鉴权 | 请求 / 查询（含校验） | 成功响应 | 主要错误码 |
+|---|---|---|---|---|---|
+| POST | `/api/auth/register` | 否 | `{ email, password, nickname? }`：邮箱格式、密码 ≥8 位含字母数字、昵称 ≤20 | `201 { user: { id, email, nickname } }` + Set-Cookie | 400 VALIDATION_ERROR；409 EMAIL_TAKEN |
+| POST | `/api/auth/login` | 否 | `{ email, password }` | `200 { user }` + Set-Cookie | 400 VALIDATION_ERROR；401 INVALID_CREDENTIALS；429 RATE_LIMITED |
+| POST | `/api/auth/logout` | 是 | 无 | `204`（清除 Cookie） | 401 UNAUTHENTICATED |
+| GET | `/api/auth/me` | 是 | 无 | `200 { user }` | 401 UNAUTHENTICATED |
+| GET | `/api/categories` | 是 | `?type=expense\|income`（可选） | `200 { data: [{ id, name, type, isDefault }] }`（默认分类在前，按 id 升序） | 400 VALIDATION_ERROR；401 |
+| POST | `/api/categories` | 是 | `{ name, type }` | `201 { data: {...} }` | 400；409 CATEGORY_EXISTS |
+| PATCH | `/api/categories/:id` | 是 | `{ name }` | `200 { data: {...} }` | 400；404 CATEGORY_NOT_FOUND；409 CATEGORY_EXISTS |
+| DELETE | `/api/categories/:id` | 是 | 无 | `204` | 404 CATEGORY_NOT_FOUND；409 CATEGORY_IN_USE |
+| GET | `/api/transactions` | 是 | `?month=YYYY-MM&type=&categoryId=&q=&page=1&pageSize=20` | `200 { data: [{ id, type, amountCents, category: { id, name }, note, occurredAt, createdAt }], summary: { incomeCents, expenseCents, netCents }, pagination: { page, pageSize, total, totalPages } }` | 400 VALIDATION_ERROR；401 |
+| POST | `/api/transactions` | 是 | `{ type, amount, categoryId, note?, occurredAt? }` | `201 { data: {...} }` | 400 VALIDATION_ERROR / CATEGORY_TYPE_MISMATCH；404 CATEGORY_NOT_FOUND |
+| GET | `/api/transactions/:id` | 是 | 无 | `200 { data: {...} }` | 404 TRANSACTION_NOT_FOUND |
+| PATCH | `/api/transactions/:id` | 是 | 同 POST 字段（部分字段可选） | `200 { data: {...} }` | 400；404 TRANSACTION_NOT_FOUND / CATEGORY_NOT_FOUND |
+| DELETE | `/api/transactions/:id` | 是 | 无 | `204` | 404 TRANSACTION_NOT_FOUND |
+| GET | `/api/budgets` | 是 | `?month=YYYY-MM`（必填） | `200 { month, data: [{ id, month, categoryId, categoryName, amountCents, spentCents, percent, status }] }`（总预算 `categoryId=null`、`categoryName="总预算"`；未设总预算时不返回条目，页面按「未设置」展示） | 400 VALIDATION_ERROR；401 |
+| PUT | `/api/budgets` | 是 | `{ month, categoryId?\|null, amount }`（`categoryId` 省略或 null 为总预算；金额规则同 FR-2） | `200 { data: {...} }`（有则更新、无则创建） | 400；404 CATEGORY_NOT_FOUND |
+| DELETE | `/api/budgets/:id` | 是 | 无 | `204` | 404 BUDGET_NOT_FOUND |
+| GET | `/api/stats` | 是 | `?month=YYYY-MM`（必填） | `200 { month, incomeCents, expenseCents, netCents, byCategory: [{ categoryId, name, amountCents, percent }], daily: [{ date, expenseCents }] }` | 400；401 |
+| GET | `/api/export/transactions` | 是 | `?month=&type=&categoryId=&q=` | `200 text/csv`（UTF-8 BOM，见 FR-6） | 400；401 |
+| POST | `/api/ai/parse` | 是 | `{ text }`（1–200 字符） | `200 { ok: true, draft }` 或 `200 { ok: false, fallback: true, reason }` | 400 VALIDATION_ERROR；401；429 AI_RATE_LIMITED |
+| GET | `/health` | 否 | 无 | `200 { status: "ok", db: "ok", time }` | 503 `{ status: "error", db: "fail", time }` |
+| GET | `/api/status` | 否 | 无 | `200 { status, version, uptimeSeconds }`（不含任何环境变量） | — |
+
+**分页参数**：`page ≥ 1` 整数（默认 1），`pageSize` 1–100（默认 20）；越界或非整数返回 400。
+
+---
+
+## 7. 权限与数据隔离规则
+
+1. 所有业务表（`categories`、`transactions`、`budgets`、`ai_calls`、`sessions`）的读写必须带 `user_id = 当前会话用户` 条件，不依赖前端传 `userId`。
+2. 对他人资源的 `GET / PATCH / DELETE` 一律返回 `404`（`TRANSACTION_NOT_FOUND` / `CATEGORY_NOT_FOUND` / `BUDGET_NOT_FOUND`），不返回 `403`，避免泄露资源存在性。
+3. 创建 / 修改交易时，`categoryId` 必须属于当前用户且类型一致，否则 404 / 400。
+4. 统计、列表汇总、CSV 导出逐条按 `user_id` 过滤，不出现跨用户聚合。
+5. 会话校验在服务端中间件 / 辅助函数中完成，前端仅负责展示与 401 跳转。
+6. 本期无管理员角色；不提供任何跨用户查询接口。
+
+---
+
+## 8. 非功能要求
+
+- **输入校验**：所有接口入参用 `zod`（或等价物）校验；未知字段忽略；类型错误做明确提示；请求体大小限制 100KB。
+- **统一错误处理**：API 统一 JSON 错误格式；页面级未捕获异常进入 `error.tsx`（500 页，生产环境不显示堆栈），未知路由进入 `not-found.tsx`（404 页）；未知 API 路由返回 JSON 404。
+- **安全**：安全响应头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy`、生产环境 CSP）；不使用 `dangerouslySetInnerHTML`；登录/注册/AI 接口限流；SQL 全部参数化；Cookie 属性见 FR-1。
+- **结构化日志**：JSON 行日志（stdout / 文件），字段：`ts`、`level`、`reqId`、`method`、`path`、`status`、`uid`、`ms`、`msg`（错误另带 `stack`）；禁止记录密码、Cookie、Token、API Key、用户原文全文。
+- **可观测**：`/health` + `/api/status`；部署后配置定时探活（见 Prompt 8）。
+- **可用性**：移动端宽度（375px）可正常操作；表单错误提示清晰可读。
+- **性能**：列表查询有索引；接口本地 P95 < 200ms（种子数据量级）；AI 接口 8 秒超时内必须返回。
+
+---
+
+## 9. 验收标准（AC）
+
+| 编号 | 前置条件 → 操作 → 预期结果 |
+|---|---|
+| AC-1 | 游客访问 `/transactions` → 跳转 `/login`；未登录 `GET /api/transactions` → `401 UNAUTHENTICATED`。 |
+| AC-2 | 新邮箱注册 → `201` 并登录；重复注册 → `409 EMAIL_TAKEN`；弱密码（如 `12345678`）→ `400 VALIDATION_ERROR`。 |
+| AC-3 | 已登录用户提交 `amount=0` / `-5` / `1.234` / `1000000` → `400`；提交 `15`、`"15.5"`、`"15.55"` → `201` 且 `amountCents` 分别为 `1500`、`1550`、`1555`。 |
+| AC-4 | 用户 B 用自己的会话访问用户 A 的交易详情 / 删除 / 修改 / 分类 / 预算 → 全部 `404`。 |
+| AC-5 | 列表按月份、类型、分类、关键词组合筛选结果正确；分页 `total` / `totalPages` 正确；删除交易后列表与汇总同步变化。 |
+| AC-6 | 预算 1000 元：支出 799 元 → `normal`；800 元 → `warning`；1000 元 → `warning`（不算超支）；1000.01 元 → `exceeded`；收入不计入预算消耗。 |
+| AC-7 | 空月份统计返回 0 与空数组、无 500；有数据月份的收入/支出/结余、分类占比、每日补 0 趋势均正确且只含本人数据。 |
+| AC-8 | 导出 CSV 带 BOM，表头与金额格式正确；备注为 `=1+1` / `+cmd` / `-2` / `@SUM(1)` 时导出为 `'...`；导出结果仅本人且符合筛选条件。 |
+| AC-9 | `POST /api/ai/parse`：`text="午饭 15"` 成功返回草稿且不落库；上游超时 / 非 2xx / 非 JSON / 无法识别金额时分别返回对应 `fallback:true` 且 HTTP 200、时限内返回；未登录 401；超 200 字 400；超限流 429。 |
+| AC-10 | `GET /health` 正常时 `200 {status:"ok",db:"ok"}`；数据库不可用时 `503`；未知 `/api/*` 返回 JSON 404；未知页面返回 404 页；生产环境 500 不泄露堆栈。 |
+
+---
+
+## 10. spec 小任务清单（可验证）
+
+| ID | 任务 | 交付物 | 对应测试 | 依赖 | 完成标准（DoD） |
+|---|---|---|---|---|---|
+| T-01 | 项目骨架与 `/health` | Next.js 工程、首页、`/health`、404/500 页、Dockerfile、`ci.yml` 草稿 | `tests/integration/health-errors.test.ts`（部分） | 无 | `npm run lint && npm run typecheck && npm run build` 通过；`/health` 本地 200 |
+| T-02 | 数据库迁移与种子 | `migrations/001_init.sql`、`scripts/migrate.ts`、`scripts/seed.ts`、`src/lib/db.ts` | `tests/integration/health-errors.test.ts`（幂等重建） | T-01 | 删除 `data/` 后 `npm run migrate && npm run seed` 可一键重建；重复执行无重复数据 |
+| T-03 | 认证、会话与限流 | 注册/登录/登出/me 接口、Cookie 会话、登录限流、`tests/helpers` | `tests/integration/auth.test.ts` | T-02 | 认证与 401 用例全部通过；弱密码/重复邮箱/限流符合 FR-1 |
+| T-04 | 分类与交易 CRUD + 数据隔离 | 分类/交易 API、金额解析与校验、筛选分页、`src/lib/money.ts` | `tests/unit/money.test.ts`、`tests/integration/transactions.test.ts` | T-03 | 金额边界、筛选分页、越权 404、分类冲突 409 全部通过 |
+| T-05 | 记账前端页面 | 登录/注册页、记一笔页、账单列表页、错误提示与空状态 | 构建通过 + 手工验收项 1–3 | T-03、T-04 | `npm run build` 通过；手工验收 1–3 实际通过并记录 |
+| T-06 | 预算与提醒 | 预算 API、状态计算 `src/lib/budget.ts`、预算条 UI | `tests/unit/budget.test.ts`、`tests/integration/budgets.test.ts` | T-04、T-05 | AC-6 全过（80% / 100% / 100.01% / 收入不计入 / 月份边界） |
+| T-07 | 统计与 CSV 导出 | `/api/stats`、统计页、`/api/export/transactions`、`src/lib/csv.ts` | `tests/unit/csv.test.ts`、`tests/integration/stats-export.test.ts` | T-04 | AC-7、AC-8 全过 |
+| T-08 | 亮点：AI 一句话记账 | `/api/ai/parse`、`src/lib/llm.ts`、规则桩 `mock`、前端「一句话快记」与回退 | `tests/unit/llm-rules.test.ts`、`tests/integration/ai-parse.test.ts` | T-04、T-05 | AC-9 全过（成功 / 超时 / 上游错误 / 非法 JSON / 低置信 / 限流 / 不落库） |
+| T-09 | 安全加固与运维 | 安全响应头、统一错误、结构化日志、探活、`docs/ops.md`（故障演练） | `tests/integration/health-errors.test.ts` | T-03~T-08 | AC-10 全过；日志无敏感字段；故障演练记录入库 |
+| T-10 | CI/CD 与上线 | `deploy.yml`、回滚工作流/步骤、分支保护清单、`docs/ci-cd.md`、证据截图 | GitHub Actions 实际运行 | T-01、T-09 | 一次成功运行 + 一次失败被阻断 + 一次修复/回滚恢复的真实记录；线上 `/health` 200 |
+
+---
+
+## 11. 测试计划
+
+测试框架：Vitest（Node 环境）；使用 `tests/helpers/test-db.ts` 为每个测试文件创建独立临时 SQLite 文件并跑迁移，测试结束清理；接口测试启动应用（`next dev`/`next start` 或直接调用 Route Handler，实现阶段二选一，但断言不变）；**不访问真实外网**（`LLM_MOCK=1` + 注入 fake LLM 客户端）。
+
+### 11.1 单元测试
+
+| 文件 | 覆盖点 |
+|---|---|
+| `tests/unit/money.test.ts` | 元→分字符串解析（`"15"`→1500、`"15.5"`→1550、`"15.55"`→1555）；拒绝 `0`/负数/3 位小数/`1e3`/超过 `999999.99`/非数字；整数分求和与格式化无浮点误差 |
+| `tests/unit/budget.test.ts` | 状态机阈值：79.99% normal、80% warning、100% warning、100.01% exceeded；收入不计入；0 支出 normal；月份天数（闰年 2 月、跨年 12 月→1 月）；Asia/Shanghai 的「今天」与月份键 |
+| `tests/unit/csv.test.ts` | BOM、表头、金额两位小数、逗号/引号/换行转义；`=` `+` `-` `@` 开头加 `'` |
+| `tests/unit/llm-rules.test.ts` | 规则桩解析「午饭 15」「打车 12.5」「昨天 奶茶 ¥9」「生活费 1500」；无法识别金额返回 low_confidence |
+
+### 11.2 接口测试
+
+| 文件 | 覆盖点 |
+|---|---|
+| `tests/integration/auth.test.ts` | 注册成功/弱密码/重复邮箱；登录成功/错误密码；登出失效；401；登录限流 429 |
+| `tests/integration/transactions.test.ts` | CRUD；金额校验；筛选（月份/类型/分类/关键词）与分页；分类 CRUD 与 409；**A 访问 B 资源 404** |
+| `tests/integration/budgets.test.ts` | 总预算/分类预算 upsert；状态与 spent 计算；修改/删除交易后同步；删除预算；越权 404 |
+| `tests/integration/stats-export.test.ts` | 空数据与有数据统计；占比与每日补 0；越权隔离；CSV BOM 与公式注入；导出筛选 |
+| `tests/integration/ai-parse.test.ts` | 成功解析不落库；超时（`LLM_TIMEOUT_MS=50`）/上游 500/非 JSON/缺字段/低置信 → 对应 fallback；>200 字 400；401；429 限流 |
+| `tests/integration/health-errors.test.ts` | `/health` 200；模拟 DB 失败 503；未知 API 404 JSON；安全响应头；生产环境 500 无堆栈；日志字段抽样 |
+
+### 11.3 手工验收清单（6 条，详见 `docs/manual-acceptance.md`）
+
+1. 注册 → 登录 → 首页显示演示数据与预算条。
+2. 记一笔（金额 15.55、餐饮、今天、备注）→ 列表出现且金额显示 ¥15.55，汇总同步增加。
+3. 输入「打车 12.5」→ AI 预填草稿 → 确认保存 → 列表新增一条交通支出。
+4. 输入「今天天气不错」→ 提示无法识别并回到手工表单，原文保留。
+5. 将月份预算设为低于当前支出 → 预算条变红并显示超支。
+6. 375px 手机宽度下完成登录与记一笔，无横向滚动。
+
+---
+
+## 12. 风险与兜底
+
+| 风险 | 兜底 |
+|---|---|
+| LLM 接口超时 / 不可用 / 费用 / Key 失效 | `LLM_MOCK=1` 规则桩；8 秒超时 + `fallback:true` 回退手工表单；自动化测试用 fake 客户端 |
+| SQLite 文件在部署后丢失 | 部署到持久磁盘/数据卷；迁移与种子脚本可一键重建；`docs/ops.md` 写备份与恢复 |
+| 托管平台免费实例休眠导致首屏慢 | 定时探活（每 10 分钟）；演示前预热；或改用国内轻量服务器 |
+| 密钥泄露 | `.env` 不入库；全历史扫描；Key 轮换流程写入 `docs/ops.md` |
+| 服务器时区非 Asia/Shanghai 导致月份错位 | 日期按 `YYYY-MM-DD` 存字符串、`today` 用 `Intl` 指定 Asia/Shanghai；单测覆盖 |
+| 流水线失败被合入 | 分支保护 + `needs` 依赖；失败时 deploy job 不执行 |
+
+---
+
+## 13. 变更记录
+
+| 版本 | 日期 | 说明 |
+|---|---|---|
+| v1.0 | 2026-12-20 | 初稿（Prompt 1 产出）：FR-1~FR-8、6 张表、API 契约、AC-1~AC-10、T-01~T-10、测试计划 |

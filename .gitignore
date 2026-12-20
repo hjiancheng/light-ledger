@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+
+# environment (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# runtime data (sqlite database & journal files)
+data/*.sqlite
+data/*.sqlite-*
+data/*.db
+
+# logs / coverage / test output
+*.log
+coverage/
+playwright-report/
+test-results/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
