@@ -2,65 +2,143 @@
 
 > 为没有记账习惯的大学生提供「一句话记一笔、月底知道钱花哪了」的轻量生活费记账 Web 应用。
 
-- 线上地址：**待部署**（租好服务器并完成首次 Actions 部署后更新为 `http://<公网IP>:3000`）
+- 线上地址：**待首次部署后更新**（租好服务器并完成首次 Actions 部署后填 `http://<公网IP>:3000`）
 - Git 仓库：<https://github.com/hjiancheng/light-ledger>
 - 演示账号：`demo@qingji.app` / `Demo12345`（`npm run seed` 幂等创建，含当月示例收支与 1500 元总预算）
 
 ## 状态
 
-🚧 开发中（可部署骨架、迁移/种子脚本与 CI/CD SSH 部署链路已就绪，待租服务器完成首次公网部署）。
+🚧 功能与测试已完成；上线链路已就绪，待租服务器并配置 GitHub Secrets 后完成首次公网部署与证据截图。
 
-## 核心功能
+## 核心功能（3 核心 + 1 亮点）
 
-1. **收支记录**：记一笔 / 编辑 / 删除，按月份、类型、分类、关键词筛选与分页。
-2. **月度预算与提醒**：总预算与分类预算，正常 / 预警（≥80%）/ 超支（>100%）三态。
-3. **统计与导出**：当月收支汇总、分类占比、每日支出趋势，CSV 导出（防公式注入）。
-4. **亮点：AI 一句话记账**：输入「午饭 15」自动生成记账草稿；超时 / 失败 / 无法识别时自动回退手工表单。
-5. **账号与安全**：注册 / 登录 / 登出、会话 Cookie、严格用户数据隔离（越权返回 404）。
+1. **收支记录**：记一笔 / 编辑 / 删除；按月份、类型、分类、关键词筛选与分页；金额以整数「分」存储，最多两位小数。
+2. **月度预算与提醒**：总预算与分类预算；正常（<80%）/ 预警（80%–100%）/ 超支（>100%，恰好等于预算不算超支）三态进度条。
+3. **统计与导出**：当月收入 / 支出 / 结余、支出分类占比、每日支出趋势（补零到当月天数）；CSV 导出（UTF-8 BOM + 公式注入防护）。
+4. **亮点 · AI 一句话记账**：输入「午饭 15」「昨天 奶茶 ¥9」自动解析成草稿并预填表单，**不直接落库**；DeepSeek（OpenAI 兼容）超时 8 秒，超时 / 上游失败 / 非法输出 / 低置信度一律返回 `fallback:true` 并回退手工表单；无 Key 或 `LLM_MOCK=1` 时走本地规则桩，离线可测可演示。
+5. **账号与安全**：注册 / 登录 / 登出、scrypt 密码哈希、HttpOnly 会话 Cookie、登录限流、严格用户数据隔离（越权统一 404）。
 
-## 技术栈
+## 技术栈（实际安装版本）
 
-- 前端 + 后端：Next.js 15（App Router）+ TypeScript + Tailwind CSS
-- 数据库：SQLite（better-sqlite3），金额以整数「分」存储
-- 测试：Vitest
-- 部署与 CI/CD：Docker + GitHub Actions（`main` push 自动部署：构建镜像 → SSH 上线 → `/health` 校验 → 失败自动回滚；见 [docs/deploy.md](./docs/deploy.md)）
-- AI：DeepSeek（OpenAI 兼容接口），未配置 Key 或 `LLM_MOCK=1` 时使用本地规则桩
+| 层 | 选型 |
+|---|---|
+| 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
+| 数据库 | SQLite（better-sqlite3），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
+| 测试 | Vitest 3：11 个测试文件、65 个用例（单元 + 接口） |
+| 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
+| 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
+| CI/CD | GitHub Actions：`ci.yml`（lint/typecheck/test/build + main 自动 SSH 部署）、`rollback.yml`（手动回滚）、`uptime.yml`（定时探活） |
+| AI | DeepSeek `deepseek-chat`（OpenAI 兼容接口 `LLM_BASE_URL/chat/completions`），支持本地规则桩 |
 
-## 本地启动（脚手架完成后可用）
+## 本地启动
+
+要求 Node.js 22+、npm 10+。
 
 ```bash
-npm install
-cp .env.example .env       # 填写 SESSION_SECRET 等
-npm run migrate            # 初始化数据库
-npm run seed               # 写入演示账号与种子数据
-npm run dev                # http://localhost:3000
-npm test                   # 自动化测试
+npm ci
+cp .env.example .env        # 填写 SESSION_SECRET（如 openssl rand -hex 32）；Local 演示保持 LLM_MOCK=1
+npm run migrate             # 幂等建表（应用启动时也会自动确保表存在）
+npm run seed                # 幂等写入演示账号与示例数据
+npm run dev                 # http://localhost:3000
 ```
 
-## 部署（最小上线链路）
+质量检查：
 
-- 部署路线：国内轻量云服务器（Ubuntu 22.04/24.04）+ Docker + GitHub Actions SSH 部署。
-- 完整步骤（租服务器、初始化、GitHub Secrets、上线验证、回滚、排障）：[docs/deploy.md](./docs/deploy.md)。
-- 触发方式：push 到 `main` → CI 的 `quality` 通过 → `deploy` 任务 SSH 到服务器构建并上线；手动回滚用 Actions 的 `Rollback` 工作流。
+```bash
+npm run lint
+npm run typecheck
+npm test                    # vitest run
+npm run build
+```
 
-## 文档
+## 环境变量（详见 `.env.example`）
 
-- 产品规格与验收标准：[spec.md](./spec.md)
-- Vibe Coding 过程记录：[AI_LOG.md](./AI_LOG.md)
-- 实施计划：[PLAN.md](./PLAN.md)
-- 部署手册：[docs/deploy.md](./docs/deploy.md)
+| 变量 | 说明 |
+|---|---|
+| `DATABASE_PATH` | SQLite 文件路径（本地 `./data/app.sqlite`，Docker `/app/data/app.sqlite`） |
+| `SESSION_SECRET` | 会话签名密钥（生产必填，≥16 字符，随机 64 位十六进制最佳） |
+| `SESSION_TTL_DAYS` | 会话有效天数（默认 7） |
+| `APP_URL` | 对外访问地址（用于 https 时给 Cookie 加 Secure） |
+| `LLM_MOCK` | `1` 走本地规则桩；`0` 真实调用（需同时配置 `LLM_API_KEY`） |
+| `LLM_API_KEY` | DeepSeek Key，**仅服务端**，不进仓库、不下发前端 |
+| `LLM_BASE_URL` / `LLM_MODEL` | 默认 `https://api.deepseek.com` / `deepseek-chat` |
+| `LLM_TIMEOUT_MS` | 单次上游超时（默认 8000） |
+| `AI_RATE_LIMIT_PER_HOUR` | 每用户每小时 AI 解析上限（默认 20） |
 
-## 目录结构（规划）
+## 目录结构
 
 ```
 qingji/
 ├─ src/
-│  ├─ app/            # 页面与 API 路由
-│  ├─ components/     # 通用组件
-│  └─ lib/            # 数据库、鉴权、金额、预算、CSV、LLM 等
-├─ migrations/        # SQL 迁移
-├─ scripts/           # migrate / seed / package
-├─ tests/             # 单元测试与接口测试
-├─ docs/              # 运维、CI/CD、证据截图
-└─ .github/workflows/ # CI/CD
+│  ├─ app/              # 页面（/login /transactions /add /stats）、/health、/api/[...path]
+│  ├─ components/       # 暖白风格 UI 组件（AppShell、AuthForm、TransactionsClient…）
+│  ├─ lib/              # db、auth、money、budget、csv、llm、http、logger、api 路由与客户封装
+│  ├─ instrumentation.ts# 启动时确保数据库表存在
+│  └─ middleware 无（鉴权在服务端页面与 API 路由内完成）
+├─ migrations/          # 001_init.sql（与 src/lib/schema.ts 一致）
+├─ scripts/             # migrate.ts / seed.ts / package.sh / server/*.sh
+├─ tests/               # tests/unit 与 tests/integration
+├─ docs/                # deploy.md / ci-cd.md / ops.md / test-report.md / manual-acceptance.md / evidence/
+└─ .github/workflows/   # ci.yml / rollback.yml / uptime.yml
 ```
+
+## 架构简图
+
+```
+浏览器 (手机/桌面)
+   │  HTML + Cookie(qj_session)
+   ▼
+Next.js 16 App Router (单进程，端口 3000)
+   ├─ 页面 /login /transactions /add /stats   （Server Component 校验会话 → Client Component 调 API）
+   ├─ /health、/api/status                   （健康检查，真实查询 DB）
+   └─ /api/[...path] 统一 API 入口
+        ├─ 鉴权（HMAC 会话 token）→ 统一错误格式 → 路由处理
+        ├─ SQLite (better-sqlite3, /app/data/app.sqlite)  ← 业务数据 + ai_calls
+        └─ LLM: DeepSeek /chat/completions（8s 超时、失败 fallback；或 LLM_MOCK 规则桩）
+```
+
+## 部署与 CI/CD
+
+- 路线：**国内轻量云服务器（Ubuntu 22.04/24.04）+ Docker + GitHub Actions SSH 部署**。
+- 首次部署：完整步骤（租服务器、运行 `scripts/server/init.sh`、添加部署公钥、配置 GitHub Secrets、分支保护）见 [docs/deploy.md](./docs/deploy.md) 与 [docs/ci-cd.md](./docs/ci-cd.md)。
+- 自动部署：push 到 `main` → `quality` 通过 → `deploy` 在服务器构建 `light-ledger:<sha>` 镜像并切换容器 → 轮询 `/health`（失败自动回滚 `previous_tag`）。
+- 手动回滚：Actions → `Rollback` → Run workflow（`previous` 或 40 位提交 SHA）。
+- 未配置 Secrets 时：`deploy` 任务只给出 warning 并跳过，`quality` 仍照常执行，不会误报失败。
+- 分支保护：`main` 需 PR + 必需检查 `Lint, typecheck, test, build`；失败状态无法合并，因此不会触发部署。
+- 运维与故障恢复：[docs/ops.md](./docs/ops.md)。
+
+## API 速览
+
+统一错误格式 `{ "error": { "code", "message" } }`；除注册/登录/健康检查外均需登录；越权统一 404。
+
+| 模块 | 接口 |
+|---|---|
+| 认证 | `POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` |
+| 分类 | `GET/POST /api/categories`、`PATCH/DELETE /api/categories/:id` |
+| 交易 | `GET/POST /api/transactions`、`GET/PATCH/DELETE /api/transactions/:id` |
+| 预算 | `GET/PUT /api/budgets`、`DELETE /api/budgets/:id` |
+| 统计 / 导出 | `GET /api/stats?month=YYYY-MM`、`GET /api/export/transactions` |
+| AI 快记 | `POST /api/ai/parse` |
+| 系统 | `GET /health`、`GET /api/status` |
+
+完整契约、数据模型与验收标准见 [spec.md](./spec.md)。
+
+## 文档
+
+- [spec.md](./spec.md)：需求规格、数据模型、接口契约、AC 验收标准、T-01~T-10 小任务、测试计划
+- [AI_LOG.md](./AI_LOG.md)：Vibe Coding 过程轮次记录与 2 条真实「翻车记录」（含报错原文与修复提交）
+- [PLAN.md](./PLAN.md)：阶段计划与进度
+- [docs/deploy.md](./docs/deploy.md)：服务器购买 / 初始化 / Secrets / 首次部署手册
+- [docs/ci-cd.md](./docs/ci-cd.md)：流水线、分支保护、回滚与监控
+- [docs/ops.md](./docs/ops.md)：日志、监控、故障演练与恢复操作
+- [docs/test-report.md](./docs/test-report.md)：测试清单与本地真实运行摘要
+- [docs/manual-acceptance.md](./docs/manual-acceptance.md)：手工验收清单
+- [docs/evidence/records.md](./docs/evidence/records.md)：CI/CD 证据与 7 张截图归档清单
+- [docs/demo-script.md](./docs/demo-script.md)：5 分钟现场演示脚本与答辩问答
+
+## 安全说明
+
+- `.env` 已 gitignore；仓库只保留 `.env.example`。真实 Key 只存在服务器 `/opt/light-ledger/.env`（`chmod 600`）和本地 `.env`。
+- 前端不读取服务端环境变量；`NEXT_PUBLIC_*` 未使用。AI Key 只在服务端调用 DeepSeek 时使用，日志与响应不打印 Key 与用户输入原文。
+- 生产构建自动加 CSP、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`，关闭 `x-powered-by`。
+- 登录失败 5 次/分钟限流；AI 解析 20 次/小时/用户限流；请求体 100KB 上限；所有 SQL 参数化；CSV 备注/分类防公式注入。

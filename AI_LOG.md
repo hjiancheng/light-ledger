@@ -7,29 +7,53 @@
 
 | 轮次 | 日期 | 目标 | 我的提示词（原文或核心摘要） | AI 输出与我的处理 | 验证结果 | 提交 |
 |---|---|---|---|---|---|---|
-| 0 | 2026-12-20 | 启动、环境检查与路线确认 | 提供任务书与报告模板，要求先读文档、检查本机环境（Node/npm/git/docker/gh）、确认选题「效率工具：大学生生活费记账（轻记）」、推荐技术栈，并一次提出 ≤3 个待确认问题；明确全流程纪律（先测后改、小步提交、密钥不入库、不伪造结果） | **采纳**：确认默认 Next.js 15 全栈 TS + SQLite + Vitest 方案；检查环境（Node v22.23.4、npm 10.9.9、Git 2.55.0、Docker 29.5.2、无 gh CLI）；克隆仓库 `hjiancheng/light-ledger`（起始提交 `43e04dd`），配置本地 git 身份；**我的处理**：确认 1 人完成、Next.js 全栈、DeepSeek 接口；部署路线待定（WorkBuddy 发布只作演示链接） | 环境检查命令实际输出与仓库 `main` 分支 `43e04dd` 一致；未写业务代码 | `chore: bootstrap project plan and ai log`（见 git log） |
-| 1 | 2026-12-20 | 需求规格 `spec.md` | 按手册 Prompt 1：把定位痛点、用户故事、范围、FR-1~FR-8（含边界条件）、数据模型、API 契约、权限隔离、非功能要求、AC-1~AC-10、≥8 个可验证小任务、测试计划、风险与兜底写入 `spec.md`；创建 `.env.example`；对照任务书自查 | **采纳**：生成 `spec.md`（6 张表、8 组功能需求、10 条验收标准、10 个小任务 T-01~T-10）；创建 `.env.example` 与 `AI_LOG.md`/`PLAN.md`；**未修改范围**：无功能删减 | 待提交后执行 `git log -1 --stat` 与任务书「交付要求 4」逐条核对（spec 字段齐全性人工复核通过） | `docs: add spec.md and env example`（见 git log） |
-| 2 | 2026-12-20 | 可部署骨架 + 本地验证 | 按手册 Prompt 2 + 确认的视觉风格「A 暖白轻记」：Next.js 15 App Router + TS + Tailwind + better-sqlite3 + Vitest；实现 `/health`（真实查库）、404/500 页、`/api` 统一错误与日志基础设施、Dockerfile、docker-compose、基线 CI 工作流 | **采纳**：完成骨架与设计令牌（暖纸白 #F7F5F0 / 墨绿 #0F766E / 珊瑚橙 #E8663D）；修正两处小问题：`next lint` 在 Next 15.5 按目录解析 → 改用 `eslint . --ext .ts,.tsx`；`error.tsx` 中 `<a href="/">` 触发 lint 错误 → 改用 `Link`；**未采纳**：`output: standalone` 改为保留完整 node_modules 的三段式镜像，便于容器内执行 migrate/seed | 本地 `lint`、`typecheck`、`vitest`（2 个 health 用例）、`next build` 全部通过（真实输出）；线上部署待服务器 SSH 信息 | `chore: scaffold next.js app with health check and docker`（见 git log） |
-| 2-部署 | 2026-12-20 | 最小上线链路准备（路线 A） | 确认租一台国内轻量云服务器，按「Docker + GitHub Actions SSH 部署」搭最小上线链路：补齐可构建的 Dockerfile、部署/回滚工作流、服务器初始化脚本、迁移与种子脚本、部署手册 | **采纳**：新增 `scripts/migrate.ts`、`scripts/seed.ts`（幂等；演示账号 `demo@qingji.app / Demo12345` + 当月示例数据）；新增 `scripts/server/{init,deploy,rollback}.sh`、`ci.yml` 的 `deploy` job（`needs: quality`、仅 main push、失败自动回滚）、`rollback.yml`、`docs/deploy.md`；改进 Dockerfile 依赖阶段编译工具、compose 支持 `IMAGE_TAG`、`.dockerignore`；更新 README/PLAN；生成独立部署密钥 `~/.ssh/light_ledger_deploy` | 本地 `lint`、`typecheck`、46 项测试、`next build` 通过；生产模式 `next start` 冒烟：`/health` 返回 200、演示账号登录返回 200、首页 200；migrate/seed 连跑两次无重复数据；**未完成**：Docker 镜像构建（本机 Docker Desktop 未启动）与首次公网部署（待租服务器、配置 Secrets 后 push） | `docs: add server deploy runbook and seeding scripts`（5581c7e） |
+| 0 | 2026-12-20 | 启动、环境检查与路线确认 | 提供任务书与报告模板，要求先读文档、检查本机环境（Node/npm/git/docker/gh）、确认选题「效率工具：大学生生活费记账（轻记）」、推荐技术栈，并一次提出 ≤3 个待确认问题；明确全流程纪律（先测后改、小步提交、密钥不入库、不伪造结果） | **采纳**：确认 Next.js 全栈 TS + SQLite + Vitest 方案；检查环境（Node v22.23.4、npm 10.9.9、Git 2.55.0、Docker 29.5.2、无 gh CLI）；克隆仓库 `hjiancheng/light-ledger`（起始提交 `43e04dd`），配置本地 git 身份；**我的处理**：确认 1 人完成、Next.js 全栈、DeepSeek 接口；部署路线选「国内轻量服务器 + Docker」 | 环境检查命令实际输出与仓库 `main` 分支 `43e04dd` 一致；未写业务代码 | `chore: bootstrap project plan and ai log`（见 git log） |
+| 1 | 2026-12-20 | 需求规格 `spec.md` | 按手册 Prompt 1：把定位痛点、用户故事、范围、FR-1~FR-8（含边界条件）、数据模型、API 契约、权限隔离、非功能要求、AC-1~AC-10、≥8 个可验证小任务、测试计划、风险与兜底写入 `spec.md`；创建 `.env.example`；对照任务书自查 | **采纳**：生成 `spec.md`（6 张表、8 组功能需求、10 条验收标准、10 个小任务 T-01~T-10）；创建 `.env.example`、`AI_LOG.md`、`PLAN.md`；**未修改范围**：无功能删减 | 对照任务书「交付要求 4」逐条核对，spec 字段齐全 | `docs: add spec, plan and ai log; chore: add env example and gitignore`（1b16a86） |
+| 2 | 2026-12-20 | 可部署骨架 + 本地验证 | 按手册 Prompt 2 + 确认的视觉风格「A 暖白轻记」：App Router + TS + Tailwind + better-sqlite3 + Vitest；实现 `/health`（真实查库）、404/500 页、`/api` 统一错误与日志基础设施、Dockerfile、docker-compose、基线 CI 工作流 | **采纳**：完成骨架与设计令牌（暖纸白 #F7F5F0 / 墨绿 #0F766E / 珊瑚橙 #E8663D）；修正两处小问题：`next lint` 在 Next 15.5 按目录解析 → 改用 `eslint . --ext .ts,.tsx`；`error.tsx` 中 `<a href="/">` 触发 lint 错误 → 改用 `Link` | 本地 `lint`、`typecheck`、`vitest`（2 个 health 用例）、`next build` 全部通过 | `chore: scaffold next.js app with health check and docker`（e7705ca） |
+| 2-部署 | 2026-12-20 | 最小上线链路准备（路线 A） | 确认租一台国内轻量云服务器，按「Docker + GitHub Actions SSH 部署」搭最小上线链路 | **采纳**：新增 `scripts/migrate.ts`、`scripts/seed.ts`（幂等；演示账号 `demo@qingji.app / Demo12345` + 当月示例数据）、`scripts/server/{init,deploy,rollback}.sh`、`ci.yml` 的 `deploy` job（`needs: quality`、仅 main push、失败自动回滚）、`rollback.yml`、`docs/deploy.md`；Dockerfile 依赖阶段补编译工具、compose 支持 `IMAGE_TAG` | 本地 46 项测试、`next build` 通过；生产模式冒烟：`/health` 200、演示账号登录 200；migrate/seed 连跑两次无重复数据；**未完成**：首次公网部署（待租服务器、配置 Secrets） | `docs: add server deploy runbook and seeding scripts`（5581c7e） |
+| 3 | 2026-12-20 | 账号、会话与数据隔离（FR-1/FR-3） | 按手册 Prompt 3：先写测试再实现注册/登录/登出、会话 Cookie、登录限流、默认分类与数据隔离；提交顺序先 test 后 feat | **采纳**：先提交失败测试 `test: add auth and session tests (red)`；实现 `src/lib/auth.ts`（scrypt 密码哈希、会话 token 仅存 HMAC）、`login-rate-limit.ts`（同 IP+邮箱 5 次/分钟）、`/api/auth/*`、`/api/categories`；修正两处测试问题：保护接口断言先用已存在的 `/api/categories`；`useTestDb` 被 ESLint 当 Hook → 改名 `setupTestDb` | 10 项测试通过（auth 8 + health 2）；lint / typecheck 通过 | `test: add auth and session tests (red)` → `feat: auth with sessions, default categories and rate limit`（28b0ad6） |
+| 4 | 2026-12-20 | 核心一：收支记录与分类（FR-2/FR-3） | 按手册 Prompt 4：先写金额单元测试与交易/分类接口测试（金额边界、筛选分页、LIKE 转义、越权 404），再实现 | **采纳**：`money.ts`（字符串解析元→分、整数运算）、`tx-query.ts`、`/api/transactions` CRUD 与 `/api/categories` 完整 CRUD；测试一次实现后全部通过（26 项） | `npm test` 4 文件 26 项通过；lint / typecheck 通过 | `test: add money unit tests and transaction/category tests (red)` → `feat: transaction and category APIs with user isolation`（9ef39e6） |
+| 5 | 2026-12-20 | 核心二：预算与提醒（FR-4） | 按手册 Prompt 5：先写阈值/时区单元测试与预算接口测试（80% 预警、恰好等于不超支、收入不计入、跨月归属、修改删除交易同步），再实现 | **采纳**：`budget.ts`（整数交叉相乘判定状态）、`/api/budgets` GET/PUT/DELETE（部分唯一索引保证总预算/分类预算各一条）；**本轮边界测试一次通过，未出现缺陷，如实记录、未编造翻车** | 38 项测试通过（含 budget 单元 6 + budget 接口 6） | `test: add budget threshold and api tests (red)` → `feat: budget API with thresholds and month isolation`（bb1dba8） |
+| 6 | 2026-12-20 | 核心三：统计与 CSV 导出（FR-5/FR-6） | 按手册 Prompt 6：先写 CSV 单元测试与统计/导出接口测试（BOM、公式注入、空月份、越权隔离），再实现 | **部分采纳并修复**：`csv.ts`、`/api/stats`、`/api/export/transactions` 初版在「不带 month 时文件名」上出错，被测试捕获（见翻车记录 #1），已修复；测试助手读取 `res.text()` 会剥离 BOM → 改用 `bytes` 断言真实字节（测试问题，非产品缺陷） | 修复后 8 文件 46 项测试通过；lint / typecheck 通过 | `test: add stats and csv export tests (red)` → `feat: stats api and csv export with formula-injection guard`（fd96d76，含修复） |
+| 7 | 2026-12-20 | 亮点：AI 一句话记账（FR-7） | 按手册 Prompt 7：先写规则桩单元测试、接口测试（成功不落库、超时/上游 500/非 JSON/低置信/限流）与本地假 OpenAI 服务测试，再实现 | **部分采纳并修复**：`llm.ts`（规则桩 + 真实 OpenAI 兼容调用 + AbortController 超时 + JSON 归一化 + `ai_calls` 记录不存原文）、`/api/ai/parse`；规则桩金额提取正则被测试捕获缺陷（见翻车记录 #2），已修复为带前后边界 | 修复后 10 文件 61 项测试通过；lint / typecheck 通过 | `test: add ai quick-entry rules and fallback tests (red)` → `feat: ai quick-entry with fallback; fix amount extraction boundary`（6795995） |
+| 8 | 2026-12-20 | 四个页面、安全加固与部署守卫 | 按确认的「A 暖白轻记」风格实现登录/注册、账单列表、记一笔（含 AI 快记回退）、统计与预算 4 个页面；同时按手册 Prompt 8 补安全响应头、`/api/status`、错误处理测试与部署工作流守卫 | **采纳**：`AuthForm`、`AppShell`、`BudgetBar`、`TransactionsClient`（含编辑弹窗）、`AddTransactionClient`、`StatsClient`；`next.config.ts` 增加安全头 + 生产 CSP；`security.test.ts` 4 项；`ci.yml`/`rollback.yml` 增加 Secrets 守卫（未配置时 main 上 quality 通过、部署步骤跳过并告警，不误报红）；协调者补充阿里云初始化脚本支持与共享构建验证 | 本地全量 11 文件 65 项测试通过；`next build` 通过；本地生产模式冒烟：登录、列表、AI 解析、导出、`/health` 正常；数据库故障演练 `/health` 返回 503 | `feat: warm-paper ledger UI for login, ledger, add, stats pages`（ec4406f）；`feat: security headers, status endpoint and deploy workflow guards`（7510ea3） |
 
 ## 二、翻车记录（被测试捕获的 AI 缺陷）
 
-> 记录格式（发生真实缺陷时逐条填写，禁止编造）：
->
-> - **编号 / 轮次 / 日期**
-> - **我的提示词**：（原文）
-> - **AI 的产出**：（缺陷相关的代码或行为）
-> - **缺陷现象**：（实际与预期的偏差）
-> - **捕获测试**：（测试文件:用例名 + 失败断言）
-> - **报错原文**：（粘贴测试失败输出关键行）
-> - **根因分析**：
-> - **我的修正提示词**：
-> - **修复提交**：（commit hash）
-> - **回归结果**：（全部测试通过的真实输出摘要）
+### 翻车 #1：未传 `month` 时导出文件名用成了默认当月
 
-_（截至第 1 轮：尚无；待 Prompt 4–7 开发阶段真实发生后补填。）_
+- **编号 / 轮次 / 日期**：#1 / 第 6 轮 / 2026-12-20
+- **我的提示词**（摘要）：按手册 Prompt 6 实现统计与 CSV 导出；`Content-Disposition: attachment; filename="light-ledger-YYYY-MM.csv"`，无 `month` 时为 `light-ledger-all.csv`；先写测试再实现。
+- **AI 的产出**：`stats-routes.ts` 导出处理中写成 `const filename = \`light-ledger-${filters.month || 'all'}.csv\`;`，而 `filters.month` 来自 `parseTxFilters()`，在没传 `month` 时被默认成当前月，导致文件名恒为当月而非 `all`。
+- **缺陷现象**：`GET /api/export/transactions`（不带 month）返回的 `Content-Disposition` 为 `attachment; filename="light-ledger-2026-12.csv"`，与规格要求的 `light-ledger-all.csv` 不符。
+- **捕获测试**：`tests/integration/stats-export.test.ts` → `CSV 导出接口（FR-6） > 带 BOM 与正确响应头，按筛选导出全部匹配记录并防护公式注入`（`expect(all.headers.get('content-disposition')).toBe('attachment; filename="light-ledger-all.csv"')`）
+- **报错原文**：
+  ```
+  AssertionError: expected 'attachment; filename="light-ledger-20…' to be 'attachment; filename="light-ledger-al…' // Object.is equality
+  Expected: "attachment; filename=\"light-ledger-all.csv\""
+  Received: "attachment; filename=\"light-ledger-2026-12.csv\""
+  ```
+- **根因分析**：把「筛选默认值」当成了「请求是否携带 month」，没有区分「默认查询当月」和「文件名规则」两个语义。
+- **我的修正提示词**：「导出文件名按请求是否带 month 决定：带 → light-ledger-YYYY-MM.csv；不带 → light-ledger-all.csv。」
+- **修复提交**：`fd96d76`（`feat: stats api and csv export with formula-injection guard`，同一提交内含 `fix`）
+- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 65 项仍全部通过。
 
-## 三、待补充材料
+### 翻车 #2：金额提取正则缺少边界，把超限的 7 位数截成 6 位数
 
-- [ ] Prompt 2 起每轮追加记录并保留完整提示词原文
-- [ ] 报告 4.2「提示词记录」将从本文件挑选 4–6 轮（含 1 条 AI 翻车与修正）
+- **编号 / 轮次 / 日期**：#2 / 第 7 轮 / 2026-12-20
+- **我的提示词**（摘要）：按手册 Prompt 7 实现规则桩 `parseWithRules`：无法识别金额或金额非法（0、超过上限）时返回 `low_confidence`；期望「奶茶 0」「电脑 9999999」都被拒绝。
+- **AI 的产出**：`extractAmountFromText` 使用 `/(?:¥|￥|rmb|RMB)?\s*(\d{1,6}(?:\.\d{1,2})?)\s*(?:元|块|块钱)?/` 提取金额。
+- **缺陷现象**：输入「电脑 9999999」时，正则只取前 6 位 `999999`（¥999,999.00），被当成合法金额返回草稿，而不是 `low_confidence` 回退手工表单。
+- **捕获测试**：`tests/unit/llm-rules.test.ts` → `AI 规则桩（LLM_MOCK / 离线兜底） > 金额非法（0 元）或超过上限同样视为无法识别`（`expect(parseWithRules('电脑 9999999', CATS, TODAY).ok).toBe(false)`）
+- **报错原文**：`× AI 规则桩（LLM_MOCK / 离线兜底） > 金额非法（0 元）或超过上限同样视为无法识别 4ms`（`Tests 1 failed | 60 passed (61)`）
+- **根因分析**：正则没有「前后不能是更长数字/小数的一部分」的约束，`\d{1,6}` 对 7 位数字做了前缀截断匹配。
+- **我的修正提示词**：「金额提取正则补前后边界，避免把 9999999 截成 999999；长数字/多小数应整体不匹配。」
+- **修复提交**：`6795995`（`feat: ai quick-entry with fallback; fix amount extraction boundary`）
+- **回归结果**：修复后 `npm test` → Test Files 10 passed (10)，Tests 61 passed (61)；后续扩充至 65 项仍全部通过。
+
+## 三、迁移与跟进记录
+
+- [x] 第 0–8 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
+- [x] 翻车记录 2 条均为测试真实捕获、保留失败输出并有修复提交与回归结果。
+- [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。
+- [ ] 报告 4.2「提示词记录」建议从本文件挑选：第 4 轮（金额解析与越权）、第 5 轮（预算边界一次通过）、第 6 轮（翻车 #1）、第 7 轮（翻车 #2 + 超时兜底）、第 8 轮（视觉与安全加固）。
