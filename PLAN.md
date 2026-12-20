@@ -62,6 +62,7 @@
 
 ## 3. 待办 / 风险（需要用户处理）
 
+- [x] **WorkBuddy 预览发布（2026-12-20）**：已发布并验证（首页/登录/演示账号/账单/AI 规则桩/`/health` 均正常），演示链接（完整带 sharecode）：https://light-ledger-65417.app.workbuddy.host/?sharecode=AJ3JZZCWBQ；仅作预览，不替代正式云服务器上线与 CI/CD 证据。
 - [ ] **租服务器并完成首次上线**：按 `docs/deploy.md` 执行（阿里云/腾讯云轻量 Ubuntu 22.04、2C2G 起、放行 TCP 3000 → 运行 `scripts/server/init.sh` → 添加部署公钥 → 配置 GitHub Secrets `SSH_HOST/SSH_USER/SSH_PRIVATE_KEY` 等 → 推送触发部署），完成后把公网地址回填 README 与报告。
 - [ ] **Secrets / 变量**：GitHub 仓库 Settings 配置 `SSH_HOST`、`SSH_USER`、`SSH_PRIVATE_KEY`（可选 `SSH_PORT/APP_DIR/APP_PORT`）；Variables 配 `HEALTH_URL=http://<IP>:3000/health` 以启用 `uptime.yml`。
 - [ ] **DeepSeek Key**：此前在聊天中出现过明文，建议轮换新 Key；只写服务器 `.env`（`LLM_MOCK=0`）与本地 `.env`，或保持 `LLM_MOCK=1` 用规则桩演示。

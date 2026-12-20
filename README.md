@@ -3,6 +3,8 @@
 > 为没有记账习惯的大学生提供「一句话记一笔、月底知道钱花哪了」的轻量生活费记账 Web 应用。
 
 - 线上地址：**待首次部署后更新**（租好服务器并完成首次 Actions 部署后填 `http://<公网IP>:3000`）
+- 演示链接（WorkBuddy 发布，含分享凭证，访问者需使用完整链接）：<https://light-ledger-65417.app.workbuddy.host/?sharecode=AJ3JZZCWBQ>
+  - 仅作预览/演示；正式线上地址仍是上一条（国内云服务器 + GitHub Actions 自动部署，满足作业对 CI/CD 与部署证据的要求）
 - Git 仓库：<https://github.com/hjiancheng/light-ledger>
 - 演示账号：`demo@qingji.app` / `Demo12345`（`npm run seed` 幂等创建，含当月示例收支与 1500 元总预算）
 
