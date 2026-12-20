@@ -22,12 +22,16 @@ export function setupTestDb(): void {
       LLM_TIMEOUT_MS: process.env.LLM_TIMEOUT_MS,
       AI_RATE_LIMIT_PER_HOUR: process.env.AI_RATE_LIMIT_PER_HOUR,
       AI_CUSTOM_API_HOSTS: process.env.AI_CUSTOM_API_HOSTS,
+      APP_URL: process.env.APP_URL,
+      TRUSTED_ORIGINS: process.env.TRUSTED_ORIGINS,
     };
     process.env.DATABASE_PATH = path.join(tmpDir, 'test.sqlite');
     process.env.SESSION_SECRET = 'test-session-secret-0123456789abcdef';
     process.env.LLM_MOCK = '1';
     delete process.env.LLM_API_KEY;
     delete process.env.AI_CUSTOM_API_HOSTS;
+    delete process.env.APP_URL;
+    delete process.env.TRUSTED_ORIGINS;
     closeAllDbs();
     resetLoginRateLimit();
     resetAiTestRateLimit();

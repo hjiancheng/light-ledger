@@ -92,6 +92,34 @@ describe('CSRF 来源校验（写请求）', () => {
     expect(safeGet.status).toBe(200);
   });
 
+  it('反向代理场景：Fetch Metadata same-origin 或配置 APP_URL / TRUSTED_ORIGINS 时放行同源写请求，同站跨源仍拒绝', async () => {
+    const body = { email: 'proxy@example.com', password: 'Passw0rd123' };
+    const headers = { origin: 'https://preview.example.com', 'sec-fetch-site': 'same-origin' };
+    const viaFetchMetadata = await api('POST', '/api/auth/login', { headers, body });
+    expect(viaFetchMetadata.status).toBe(401); // 已通过 CSRF 校验，进入登录校验
+
+    process.env.APP_URL = 'https://preview.example.com';
+    const viaAppUrl = await api('POST', '/api/auth/login', {
+      headers: { origin: 'https://preview.example.com' },
+      body,
+    });
+    expect(viaAppUrl.status).toBe(401);
+
+    process.env.TRUSTED_ORIGINS = 'https://app.example.com, https://www.example.com';
+    const viaTrusted = await api('POST', '/api/auth/login', {
+      headers: { origin: 'https://app.example.com' },
+      body,
+    });
+    expect(viaTrusted.status).toBe(401);
+
+    const sameSiteCrossOrigin = await api('POST', '/api/auth/login', {
+      headers: { origin: 'https://evil.example.com', 'sec-fetch-site': 'same-site' },
+      body,
+    });
+    expect(sameSiteCrossOrigin.status).toBe(403);
+    expect(sameSiteCrossOrigin.json?.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+  });
+
   it('登录接口同样阻止跨站提交（防止登录 CSRF）', async () => {
     const res = await api('POST', '/api/auth/login', {
       headers: { origin: 'https://evil.example.com' },

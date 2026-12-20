@@ -25,11 +25,28 @@ const routeDefs: RouteDef[] = [
 ];
 
 
+function trustedOrigins(): string[] {
+  const raw = [process.env.APP_URL ?? '', ...(process.env.TRUSTED_ORIGINS ?? '').split(',')];
+  const list: string[] = [];
+  for (const item of raw) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    try {
+      list.push(new URL(trimmed).origin);
+    } catch {
+      // 忽略非法配置项
+    }
+  }
+  return list;
+}
+
 function isSameOriginRequest(request: Request, url: URL): boolean {
+  const fetchSite = (request.headers.get('sec-fetch-site') ?? '').toLowerCase();
+  if (fetchSite === 'cross-site') return false;
   const origin = request.headers.get('origin');
   if (!origin) {
-    // 部分浏览器跨站写请求可能不带 Origin：以后退的 Fetch Metadata 兜底
-    return request.headers.get('sec-fetch-site') !== 'cross-site';
+    // 无 Origin（curl / 非浏览器客户端 / 部分导航）：非 cross-site 即放行
+    return true;
   }
   let parsed: URL;
   try {
@@ -37,19 +54,15 @@ function isSameOriginRequest(request: Request, url: URL): boolean {
   } catch {
     return false;
   }
+  // 浏览器通过 Fetch Metadata 明确声明同源：反向代理改写 Host 时（如预览网关）仍可信
+  if (fetchSite === 'same-origin') return true;
   const hosts = [request.headers.get('x-forwarded-host'), request.headers.get('host'), url.host]
     .filter((value): value is string => Boolean(value))
     .flatMap((value) => value.split(','))
     .map((value) => value.trim().toLowerCase());
   if (hosts.includes(parsed.host.toLowerCase())) return true;
-  const appUrl = process.env.APP_URL;
-  if (appUrl) {
-    try {
-      if (new URL(appUrl).origin === parsed.origin) return true;
-    } catch {
-      // APP_URL 配置非法时忽略，仅按同源 Host 判断
-    }
-  }
+  // 反向代理 / 自定义域名部署：配置 APP_URL 或 TRUSTED_ORIGINS 为公开访问源
+  if (trustedOrigins().includes(parsed.origin)) return true;
   return false;
 }
 
