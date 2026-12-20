@@ -252,7 +252,33 @@ function stripCodeFence(content: string): string {
   return fenced ? fenced[1]! : content.trim();
 }
 
-function normalizeLlmOutput(raw: unknown, text: string, categories: RuleCategory[]): QuickResult {
+/** 两个 YYYY-MM-DD 相差的天数（to - from） */
+function daysBetween(fromDate: string, toDate: string): number {
+  const [fy, fm, fd] = fromDate.split('-').map(Number);
+  const [ty, tm, td] = toDate.split('-').map(Number);
+  return Math.round(
+    (Date.UTC(ty!, tm! - 1, td!) - Date.UTC(fy!, fm! - 1, fd!)) / 86_400_000,
+  );
+}
+
+/**
+ * 校验模型给出的日期：必须是今天往前 366 天内（允许 +1 天时区误差）。
+ * 真实模型不知道今天几号时会凭记忆编造往年日期（如 2025-06-11），
+ * 若照单全收，记录会存进旧月份、在默认的当月账单里"消失"。
+ */
+export function isAcceptableLlmDate(dateStr: string, today: string = todayInShanghai()): boolean {
+  if (!isValidDateStr(dateStr)) return false;
+  if (!isValidDateStr(today)) return true;
+  const diff = daysBetween(dateStr, today);
+  return diff >= -1 && diff <= 366;
+}
+
+export function normalizeLlmOutput(
+  raw: unknown,
+  text: string,
+  categories: RuleCategory[],
+  today: string = todayInShanghai(),
+): QuickResult {
   if (!raw || typeof raw !== 'object') return { ok: false, fallback: true, reason: 'invalid_output' };
   const data = raw as Record<string, unknown>;
 
@@ -276,7 +302,10 @@ function normalizeLlmOutput(raw: unknown, text: string, categories: RuleCategory
   if (!category) return { ok: false, fallback: true, reason: 'invalid_output' };
 
   let suggested: SuggestedCategory | undefined;
-  if (!exact) {
+  // 提示词要求模型「没有贴切分类时 category 填其他、并给出 suggestNewCategory」，
+  // 因此「其他」与列表外分类都视为未命中，允许附带建议新分类。
+  const notMatched = !exact || exact.name === '其他' || exact.systemKey === 'other';
+  if (notMatched) {
     const suggestedName = sanitizeSuggestedCategoryName(data.suggestNewCategory);
     if (suggestedName) {
       const existing = exactCategory(categories, type, suggestedName);
@@ -289,9 +318,8 @@ function normalizeLlmOutput(raw: unknown, text: string, categories: RuleCategory
     }
   }
 
-  const today = todayInShanghai();
-  const occurredAt =
-    typeof data.occurredAt === 'string' && isValidDateStr(data.occurredAt) ? data.occurredAt : today;
+  const rawDate = typeof data.occurredAt === 'string' ? data.occurredAt.trim() : '';
+  const occurredAt = isAcceptableLlmDate(rawDate, today) ? rawDate : today;
   const note =
     typeof data.note === 'string' && data.note.trim() !== '' ? data.note.trim().slice(0, 100) : text.trim().slice(0, 100);
 
@@ -313,8 +341,8 @@ const SYSTEM_PROMPT = [
   '只输出一个 JSON 对象，不要输出任何解释或 markdown。',
   'JSON 字段：type("expense"|"income")、amount(字符串，最多两位小数的正数，单位元)、',
   'category(字符串，必须从给定分类列表里选，且 type 与分类类型一致；都不合适时填"其他")、',
-  'suggestNewCategory(可选字符串，2~12 个字：仅当 category 只能填"其他"、且存在更贴切的新分类名时填写，否则空字符串)、',
-  'occurredAt(YYYY-MM-DD，时区 Asia/Shanghai)、',
+  'suggestNewCategory(可选字符串，2~12 个字：仅当 category 填"其他"且存在更贴切的新分类名时填写，否则空字符串)、',
+  'occurredAt(YYYY-MM-DD，时区 Asia/Shanghai；必须根据用户消息给出的"今天"日期计算，严禁凭记忆编造往年日期)、',
   'note(字符串，<=100 字)、confidence(0~1 的数字，表示你对解析结果的把握)。',
   '如果无法确定金额或类型，把 confidence 设为 0.2。',
 ].join('');
@@ -333,6 +361,15 @@ export async function callLlmForDraft(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
   const categoryOptions = categories.map((c) => ({ name: c.name, type: c.type }));
+  const yesterday = shiftDate(today, -1);
+  const beforeYesterday = shiftDate(today, -2);
+  const userPrompt = [
+    `今天是 ${today}（Asia/Shanghai）。`,
+    `日期规则：用户没提日期就用 ${today}；说"昨天"用 ${yesterday}；说"前天"用 ${beforeYesterday}；`,
+    '其它日期说法按今天换算；无法确定一律用今天，禁止编造年份。',
+    `可选分类：${JSON.stringify(categoryOptions)}`,
+    `用户输入：${text}`,
+  ].join('\n');
 
   try {
     let response: Response;
@@ -349,7 +386,7 @@ export async function callLlmForDraft(
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: `可选分类：${JSON.stringify(categoryOptions)}\n用户输入：${text}` },
+            { role: 'user', content: userPrompt },
           ],
         }),
         signal: controller.signal,
@@ -384,7 +421,7 @@ export async function callLlmForDraft(
       return { ok: false, fallback: true, reason: 'invalid_output' };
     }
 
-    return normalizeLlmOutput(parsed, text, categories);
+    return normalizeLlmOutput(parsed, text, categories, today);
   } finally {
     clearTimeout(timer);
   }

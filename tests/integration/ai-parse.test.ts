@@ -2,6 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDb } from '@/lib/db';
+import { todayInShanghai } from '@/lib/dates';
 import { api, registerUser } from '../helpers/http';
 import { setupTestDb } from '../helpers/env';
 
@@ -167,7 +168,7 @@ describe('AI 一句话记账 —— 真实接口调用与失败/超时兜底', (
             type: 'expense',
             amount: '15.5',
             category: '餐饮',
-            occurredAt: '2026-12-05',
+            occurredAt: todayInShanghai(),
             note: '午饭',
             confidence: 0.92,
           }),
@@ -184,7 +185,7 @@ describe('AI 一句话记账 —— 真实接口调用与失败/超时兜底', (
       type: 'expense',
       amountCents: 1550,
       categoryName: '餐饮',
-      occurredAt: '2026-12-05',
+      occurredAt: todayInShanghai(),
       note: '午饭',
       confidence: 0.92,
     });
@@ -311,5 +312,57 @@ describe('AI 一句话记账 —— 真实接口调用与失败/超时兜底', (
     expect(mapped.json?.ok).toBe(true);
     expect(mapped.json?.draft.categoryName).toBe('其他');
     expect(mapped.json?.draft.categoryId).toBe(u2.cats.find((c) => c.name === '其他' && c.type === 'expense')!.id);
+  });
+
+  it('真实模型编造过期日期（2025-06-11）→ 归一化为今天，保存后当期账单可见；提示词包含今天日期', async () => {
+    stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        chatResponse(
+          JSON.stringify({
+            type: 'expense',
+            amount: '15',
+            category: '餐饮',
+            occurredAt: '2025-06-11',
+            note: '午饭',
+            confidence: 0.95,
+          }),
+        ),
+      );
+    });
+    await enableRealLlmMode(stub.url, 1000);
+    const u = await setupUser('ai10@example.com');
+    const today = todayInShanghai();
+
+    const res = await api('POST', '/api/ai/parse', { cookie: u.cookie, body: { text: '午饭 15' } });
+    expect(res.status).toBe(200);
+    expect(res.json?.ok).toBe(true);
+    expect(res.json?.draft.occurredAt).toBe(today);
+    // 发送给模型的用户消息必须带今天的日期与日期规则，避免模型凭记忆编造年份
+    expect(stub.calls).toHaveLength(1);
+    const upstream = JSON.parse(stub.calls[0]!.body) as { messages: Array<{ role: string; content: string }> };
+    const userMsg = upstream.messages.find((m) => m.role === 'user')?.content ?? '';
+    expect(userMsg).toContain(today);
+    expect(userMsg).toContain('日期');
+
+    // 用户确认保存（与前端「识别并保存」相同的请求体）后，记录出现在当月账单而不是 2025-06
+    const draft = res.json!.draft as { type: 'expense'; amountCents: number; categoryId: number; occurredAt: string; note: string };
+    const saved = await api('POST', '/api/transactions', {
+      cookie: u.cookie,
+      body: {
+        type: draft.type,
+        amount: '15',
+        categoryId: draft.categoryId,
+        occurredAt: draft.occurredAt,
+        note: draft.note,
+      },
+    });
+    expect(saved.status).toBe(201);
+    expect(saved.json?.data.occurredAt).toBe(today);
+    const monthList = await api('GET', `/api/transactions?month=${today.slice(0, 7)}`, { cookie: u.cookie });
+    expect(monthList.json?.data).toHaveLength(1);
+    expect(monthList.json?.data[0].note).toBe('午饭');
+    const staleList = await api('GET', '/api/transactions?month=2025-06', { cookie: u.cookie });
+    expect(staleList.json?.pagination.total).toBe(0);
   });
 });

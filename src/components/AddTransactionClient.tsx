@@ -22,7 +22,13 @@ const FALLBACK_TEXT: Record<string, string> = {
   low_confidence: '这句话没太听懂，换个说法试试，或者直接在下面手工填。',
 };
 
-export default function AddTransactionClient({ today }: { today: string }) {
+export default function AddTransactionClient({
+  today,
+  initialAiMode,
+}: {
+  today: string;
+  initialAiMode: AiMode;
+}) {
   const router = useRouter();
   const month = today.slice(0, 7);
 
@@ -44,7 +50,7 @@ export default function AddTransactionClient({ today }: { today: string }) {
 
   const [aiText, setAiText] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
-  const [assistantMode, setAssistantMode] = useState<AiMode>('mock');
+  const assistantMode: AiMode = initialAiMode;
   const [aiNotice, setAiNotice] = useState<{ kind: 'success' | 'info'; text: string } | null>(null);
   const [suggested, setSuggested] = useState<{ name: string; type: 'expense' | 'income' } | null>(null);
   const [creatingSuggested, setCreatingSuggested] = useState(false);
@@ -58,15 +64,13 @@ export default function AddTransactionClient({ today }: { today: string }) {
     let cancelled = false;
     (async () => {
       try {
-        const [cats, budgets, aiSettings] = await Promise.all([
+        const [cats, budgets] = await Promise.all([
           apiFetch<{ data: CategoryView[] }>('/api/categories'),
           apiFetch<BudgetListResponse>(`/api/budgets?month=${month}`),
-          apiFetch<{ data: { mode: AiMode } }>('/api/ai/settings').catch(() => null),
         ]);
         if (cancelled) return;
         setCategories(cats.data);
         setBudget(budgets.data.find((b) => b.categoryId === null) ?? null);
-        if (aiSettings) setAssistantMode(aiSettings.data.mode);
         const first = cats.data.find((c) => c.type === 'expense');
         if (first) setCategoryId((prev) => prev || String(first.id));
       } catch {
@@ -86,6 +90,13 @@ export default function AddTransactionClient({ today }: { today: string }) {
     setNewCatError('');
     const first = categories.find((c) => c.type === next);
     if (first) setCategoryId(String(first.id));
+  }
+
+  /** 保存成功后回到账单页：若这笔日期不在当前月份，自动带上月份参数，避免"存了却看不到" */
+  function goToLedger(dateStr: string) {
+    const rawMonth = /^\d{4}-\d{2}/.test(dateStr) ? dateStr.slice(0, 7) : month;
+    router.replace(rawMonth === month ? '/transactions' : `/transactions?month=${rawMonth}`);
+    router.refresh();
   }
 
   async function reloadCategories(): Promise<CategoryView[]> {
@@ -223,8 +234,7 @@ export default function AddTransactionClient({ today }: { today: string }) {
                 note: draft.note,
               },
             });
-            router.replace('/transactions');
-            router.refresh();
+            goToLedger(draft.occurredAt);
             return;
           } catch (err) {
             setSuggested(null);
@@ -274,8 +284,7 @@ export default function AddTransactionClient({ today }: { today: string }) {
         method: 'POST',
         body: { type, amount: amount.trim(), categoryId: Number(categoryId), occurredAt, note: note.trim() },
       });
-      router.replace('/transactions');
-      router.refresh();
+      goToLedger(occurredAt);
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败，请重试');
       setBusy(false);

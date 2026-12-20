@@ -17,7 +17,9 @@
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
     "test:e2e": "npm run build && playwright test",
-    "start:e2e": "next start -H 127.0.0.1 -p 3100"
+    "start:e2e": "next start -H 127.0.0.1 -p 3100",
+    "start:e2e:llm": "next start -H 127.0.0.1 -p 3101",
+    "test:e2e:llm": "npm run build && playwright test -c playwright.llm.config.ts"
   },
   "dependencies": {
     "next": "16.5.3",

@@ -152,6 +152,31 @@ describe('AI 快记分类建议 —— 规则模式与自动创建分类闭环',
 });
 
 describe('AI 快记分类建议 —— 真实模型输出校验', () => {
+  it('模型按提示返回 category=「其他」+ suggestNewCategory：仍附带建议新分类；创建后再次解析自动命中', async () => {
+    stub = await startStub({
+      type: 'expense',
+      amount: '30',
+      category: '其他',
+      suggestNewCategory: '运动健身',
+      occurredAt: '2026-12-20',
+      note: '健身房 30',
+      confidence: 0.9,
+    });
+    await enableRealLlmMode(stub.url);
+    const user = await registerUser('sug6@example.com');
+    const first = await api('POST', '/api/ai/parse', { cookie: user.cookie, body: { text: '健身房 30' } });
+    expect(first.status).toBe(200);
+    expect(first.json?.ok).toBe(true);
+    expect(first.json?.draft.categoryName).toBe('其他');
+    expect(first.json?.draft.suggestedCategory).toEqual({ name: '运动健身', type: 'expense' });
+
+    const created = await api('POST', '/api/categories', { cookie: user.cookie, body: { name: '运动健身', type: 'expense' } });
+    expect(created.status).toBe(201);
+    const second = await api('POST', '/api/ai/parse', { cookie: user.cookie, body: { text: '健身房 30' } });
+    expect(second.json?.draft.categoryName).toBe('运动健身');
+    expect(second.json?.draft.suggestedCategory).toBeUndefined();
+  });
+
   it('模型返回列表外分类 + suggestNewCategory：落到「其他」并附带建议', async () => {
     stub = await startStub({
       type: 'expense',

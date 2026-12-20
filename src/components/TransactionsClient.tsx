@@ -30,6 +30,18 @@ export default function TransactionsClient({ today }: { today: string }) {
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // 从「记一笔」跳转过来时可能带 ?month=YYYY-MM（例如补记上月支出），首屏据此切换月份
+  useEffect(() => {
+    const queryMonth = new URLSearchParams(window.location.search).get('month');
+    if (
+      queryMonth &&
+      /^\d{4}-(0[1-9]|1[0-2])$/.test(queryMonth) &&
+      queryMonth !== defaultMonth
+    ) {
+      setMonth(queryMonth);
+    }
+  }, [defaultMonth]);
+
   const [editing, setEditing] = useState<TxView | null>(null);
   const [editType, setEditType] = useState<'expense' | 'income'>('expense');
   const [editAmount, setEditAmount] = useState('');

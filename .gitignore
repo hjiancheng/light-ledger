@@ -21,6 +21,7 @@ data/e2e.sqlite
 coverage/
 playwright-report/
 test-results/
+test-results-llm/
 
 # OS / editor
 .DS_Store
