@@ -49,6 +49,9 @@ const INCOME_RULES: RuleDef[] = [
   { systemKey: 'scholarship', category: '奖学金', keywords: ['奖学金', '助学金', '奖金'] },
 ];
 
+/** 通用收入表达：未命中具体收入分类时归入收入「其他」，避免被误判成支出 */
+const GENERIC_INCOME_KEYWORDS = ['收入', '进账', '入账', '到账', '赚了', '赚到', '挣了', '挣到', '进钱'];
+
 const EXPENSE_RULES: RuleDef[] = [
   {
     systemKey: 'food',
@@ -142,19 +145,32 @@ export function parseWithRules(
   const amountCents = extractAmountFromText(trimmed);
   if (amountCents === null) return { ok: false, fallback: true, reason: 'low_confidence' };
 
-  const isIncome = INCOME_RULES.some((rule) => rule.keywords.some((keyword) => trimmed.includes(keyword)));
+  const incomeRule = INCOME_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
+  const genericIncome = GENERIC_INCOME_KEYWORDS.some((keyword) => trimmed.includes(keyword));
+  const isIncome = Boolean(incomeRule) || genericIncome;
   let type: 'expense' | 'income' = isIncome ? 'income' : 'expense';
   let category: RuleCategory | undefined;
   let confidence = 0.9;
   let suggestedName: string | null = null;
 
   if (isIncome) {
-    const rule = INCOME_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
-    if (rule) {
-      category = findRuleCategory(categories, 'income', rule.systemKey, rule.category);
+    if (incomeRule) {
+      category = findRuleCategory(categories, 'income', incomeRule.systemKey, incomeRule.category);
+      if (!category) {
+        // 具体收入分类被删除：退回收入「其他」并建议补建原分类
+        category = fallbackOther(categories, 'income');
+        if (category) {
+          suggestedName = incomeRule.category;
+          confidence = 0.6;
+        }
+      }
+    } else {
+      // 「收入 / 到账 / 赚了」等通用说法：归入收入「其他」，不当作支出
+      category = fallbackOther(categories, 'income');
+      confidence = 0.85;
     }
     if (!category) {
-      // 收入分类缺失时回退到支出规则（保持既有行为）
+      // 用户把所有收入分类都删了：才回退到支出规则（保持既有兜底行为）
       type = 'expense';
       suggestedName = null;
     }

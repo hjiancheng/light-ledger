@@ -111,6 +111,34 @@ describe('AI 一句话记账 —— 规则桩模式（LLM_MOCK=1）', () => {
     expect((await api('POST', '/api/ai/parse', { body: { text: '午饭 15' } })).status).toBe(401);
   });
 
+  it('规则模式识别「我今天收入了30块」→ 收入 / 其他，确认保存后计入收入', async () => {
+    const u = await setupUser('ai-income@example.com');
+    const res = await api('POST', '/api/ai/parse', { cookie: u.cookie, body: { text: '我今天收入了30块' } });
+    expect(res.status).toBe(200);
+    expect(res.json?.ok).toBe(true);
+    const incomeOther = u.cats.find((c) => c.type === 'income' && c.name === '其他')!;
+    expect(res.json?.draft).toMatchObject({
+      type: 'income',
+      amountCents: 3000,
+      categoryId: incomeOther.id,
+      categoryName: '其他',
+    });
+
+    const saved = await api('POST', '/api/transactions', {
+      cookie: u.cookie,
+      body: {
+        type: 'income',
+        amount: '30',
+        categoryId: incomeOther.id,
+        occurredAt: res.json?.draft.occurredAt,
+        note: res.json?.draft.note,
+      },
+    });
+    expect(saved.status).toBe(201);
+    expect(saved.json?.data.type).toBe('income');
+    expect(saved.json?.data.amountCents).toBe(3000);
+  });
+
   it('每用户每小时限流：超过上限返回 429 AI_RATE_LIMITED，且不影响其他用户', async () => {
     process.env.AI_RATE_LIMIT_PER_HOUR = '3';
     const u = await setupUser('ai4@example.com');

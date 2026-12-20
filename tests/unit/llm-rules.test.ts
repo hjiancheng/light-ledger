@@ -76,6 +76,40 @@ describe('AI 规则桩（LLM_MOCK / 离线兜底）', () => {
     }
   });
 
+  it('通用收入表达：「我今天收入了30块」「兼职到账 200」「卖二手赚了50」→ 收入', () => {
+    const cases: Array<[string, number, string]> = [
+      ['我今天收入了30块', 3000, '其他'],
+      ['入账 88', 8800, '其他'],
+      ['卖二手赚了50', 5000, '其他'],
+      ['兼职到账 200', 20000, '兼职'],
+    ];
+    for (const [text, cents, category] of cases) {
+      const res = parseWithRules(text, CATS, TODAY);
+      expect(res.ok, text).toBe(true);
+      if (res.ok) {
+        expect(res.draft.type, text).toBe('income');
+        expect(res.draft.amountCents, text).toBe(cents);
+        expect(res.draft.categoryName, text).toBe(category);
+      }
+    }
+  });
+
+  it('常见支出表达仍为支出，不会被新增收入词误伤', () => {
+    const cases: Array<[string, string]> = [
+      ['今天支出 30', '其他'],
+      ['午饭 15', '餐饮'],
+      ['打车 12.5', '交通'],
+    ];
+    for (const [text, category] of cases) {
+      const res = parseWithRules(text, CATS, TODAY);
+      expect(res.ok, text).toBe(true);
+      if (res.ok) {
+        expect(res.draft.type, text).toBe('expense');
+        expect(res.draft.categoryName, text).toBe(category);
+      }
+    }
+  });
+
   it('无法识别金额时返回 low_confidence（回退手工表单）', () => {
     for (const text of ['今天天气不错', '中午吃了面', '']) {
       const res = parseWithRules(text, CATS, TODAY);
