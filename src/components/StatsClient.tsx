@@ -5,6 +5,7 @@ import BudgetBar from '@/components/BudgetBar';
 import { apiFetch } from '@/lib/api-client';
 import { centsToPlain, formatMoney } from '@/lib/money';
 import type {
+  AnalyzeResponse,
   BudgetItem,
   BudgetListResponse,
   CategoryView,
@@ -26,6 +27,11 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
   const [catAmount, setCatAmount] = useState('');
   const [savingCat, setSavingCat] = useState(false);
   const [budgetError, setBudgetError] = useState('');
+
+  const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
+  const [analysisLoading, setAnalysisLoading] = useState(true);
+  const [analysisError, setAnalysisError] = useState('');
+  const [analysisRefresh, setAnalysisRefresh] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,6 +76,28 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
       cancelled = true;
     };
   }, [month, refreshKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setAnalysisLoading(true);
+      setAnalysisError('');
+      try {
+        const res = await apiFetch<AnalyzeResponse>('/api/ai/analyze', {
+          method: 'POST',
+          body: { month },
+        });
+        if (!cancelled) setAnalysis(res);
+      } catch (err) {
+        if (!cancelled) setAnalysisError(err instanceof Error ? err.message : 'AI 分析失败，请稍后重试');
+      } finally {
+        if (!cancelled) setAnalysisLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [month, refreshKey, analysisRefresh]);
 
   const totalBudget = budgets.find((b) => b.categoryId === null) ?? null;
   const categoryBudgets = budgets.filter((b) => b.categoryId !== null);
@@ -133,6 +161,15 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
   const daily = stats?.daily ?? [];
   const maxDaily = Math.max(0, ...daily.map((d) => d.expenseCents));
   const byCategory = stats?.byCategory ?? [];
+  const analysisReasonText: Record<string, string> = {
+    timeout: '响应超时',
+    upstream_error: '服务暂时不可用',
+    invalid_output: '返回内容无法解析',
+    low_confidence: '信息不足',
+  };
+  const analysisScore = analysis?.analysis.score ?? 0;
+  const scoreColor =
+    analysisScore >= 70 ? 'text-brand' : analysisScore >= 55 ? 'text-amber' : 'text-danger';
 
   return (
     <div className="space-y-5">
@@ -178,6 +215,108 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
           </p>
         </div>
       </div>
+
+      <section className="card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-medium">AI 账单分析</h2>
+            <span className="rounded-pill bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">AI</span>
+            {analysis && (
+              <span className="rounded-pill bg-paper px-2 py-0.5 text-[11px] text-muted">
+                {analysis.source === 'llm'
+                  ? '大模型生成'
+                  : analysis.fallback
+                    ? '本地规则兜底'
+                    : '本地规则分析'}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setAnalysisRefresh((key) => key + 1)}
+            disabled={analysisLoading}
+            className="btn-ghost px-3 py-1.5 text-xs"
+          >
+            {analysisLoading ? '分析中…' : '重新分析'}
+          </button>
+        </div>
+
+        {analysisError ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FBEAE8] px-3.5 py-2.5 text-sm text-danger">
+            <span>{analysisError}</span>
+            <button
+              type="button"
+              onClick={() => setAnalysisRefresh((key) => key + 1)}
+              className="text-xs underline underline-offset-2"
+            >
+              重试
+            </button>
+          </div>
+        ) : !analysis ? (
+          <p className="mt-4 rounded-xl bg-paper px-3.5 py-6 text-center text-sm text-muted">
+            AI 正在读你这个月的账单，稍等一下…
+          </p>
+        ) : (
+          <div className={`mt-4 space-y-4 ${analysisLoading ? 'opacity-60' : ''}`}>
+            {analysis.fallback && (
+              <p className="rounded-xl bg-paper px-3.5 py-2.5 text-xs text-muted">
+                AI 服务暂时不可用（{analysisReasonText[analysis.reason ?? ''] ?? '未知原因'}），已自动使用本地规则完成分析，结论仍然可用。
+              </p>
+            )}
+            {!analysis.fallback && analysis.source === 'rules' && (
+              <p className="rounded-xl bg-paper px-3.5 py-2.5 text-xs text-muted">
+                当前为本地规则分析模式（尚未配置大模型 Key 或 LLM_MOCK=1）；接入 DeepSeek 后会由大模型生成更自然的解读。
+              </p>
+            )}
+
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <div className="shrink-0 rounded-2xl bg-paper px-4 py-3 text-center sm:w-36">
+                <p className="text-[11px] text-muted">财务健康度</p>
+                <p className={`num mt-0.5 text-3xl font-medium ${analysis.facts.empty ? 'text-muted' : scoreColor}`}>
+                  {analysis.facts.empty ? '—' : analysisScore}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted">{analysis.analysis.level}</p>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-medium">{analysis.analysis.headline}</p>
+                <p className="mt-1.5 text-sm leading-6 text-muted">{analysis.analysis.summary}</p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {analysis.analysis.insights.map((insight, index) => (
+                <div key={`${insight.label}-${index}`} className="rounded-xl bg-paper px-3.5 py-3">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        insight.tone === 'warning'
+                          ? 'bg-amber'
+                          : insight.tone === 'positive'
+                            ? 'bg-brand'
+                            : 'bg-muted/50'
+                      }`}
+                    />
+                    <span className="text-xs font-medium text-muted">{insight.label}</span>
+                  </div>
+                  <p className="mt-1 text-sm leading-6">{insight.text}</p>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <p className="text-xs font-medium text-muted">给你的建议</p>
+              <ul className="mt-2 space-y-1.5">
+                {analysis.analysis.suggestions.map((suggestion, index) => (
+                  <li key={index} className="flex gap-2 text-sm leading-6">
+                    <span className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                    <span>{suggestion}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="card p-4 sm:p-5">

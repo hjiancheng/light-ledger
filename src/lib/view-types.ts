@@ -61,3 +61,57 @@ export type AiFallbackReason = 'timeout' | 'upstream_error' | 'invalid_output' |
 export type AiParseResponse =
   | { ok: true; draft: AiDraft }
   | { ok: false; fallback: true; reason: AiFallbackReason };
+
+export type AnalysisTone = 'positive' | 'neutral' | 'warning';
+
+export interface AnalysisInsight {
+  label: string;
+  text: string;
+  tone: AnalysisTone;
+}
+
+export interface AnalysisFacts {
+  month: string;
+  empty: boolean;
+  incomeCents: number;
+  expenseCents: number;
+  netCents: number;
+  /** 结余 / 收入 的百分比（一位小数）；无收入时为 null */
+  savingsRate: number | null;
+  transactionCount: number;
+  expenseCount: number;
+  prevMonth: string;
+  prevExpenseCents: number;
+  /** 较上月支出变化百分比（一位小数）；上月无支出时为 null */
+  expenseChangePercent: number | null;
+  topCategories: Array<{ name: string; amountCents: number; percent: number }>;
+  dailyAverageCents: number;
+  maxDay: { date: string; expenseCents: number } | null;
+  totalBudget: { amountCents: number; spentCents: number; percent: number; status: 'normal' | 'warning' | 'exceeded' } | null;
+  categoryBudgets: Array<{
+    name: string;
+    amountCents: number;
+    spentCents: number;
+    percent: number;
+    status: 'normal' | 'warning' | 'exceeded';
+  }>;
+}
+
+export interface BillAnalysis {
+  score: number;
+  level: string;
+  headline: string;
+  summary: string;
+  insights: AnalysisInsight[];
+  suggestions: string[];
+}
+
+export interface AnalyzeResponse {
+  ok: true;
+  month: string;
+  source: 'llm' | 'rules';
+  fallback: boolean;
+  reason?: 'timeout' | 'upstream_error' | 'invalid_output' | 'low_confidence';
+  analysis: BillAnalysis;
+  facts: AnalysisFacts;
+}
