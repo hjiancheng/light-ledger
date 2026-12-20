@@ -2,22 +2,22 @@
  * 幂等数据库迁移：重复执行不会报错、不会丢数据。
  * 用法：npm run migrate（容器内 docker compose exec app npm run migrate）
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import { closeAllDbs, openDb, resolveDbPath } from '../src/lib/db';
+import fs from "node:fs";
+import path from "node:path";
+import { closeAllDbs, openDb, resolveDbPath } from "../src/lib/db";
 
 function main(): void {
   const db = openDb();
-  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+  const migrationsDir = path.resolve(process.cwd(), "migrations");
   const applied: string[] = [];
 
   if (fs.existsSync(migrationsDir)) {
     const files = fs
       .readdirSync(migrationsDir)
-      .filter((name) => name.endsWith('.sql'))
+      .filter((name) => name.endsWith(".sql"))
       .sort();
     for (const file of files) {
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
       db.exec(sql);
       applied.push(file);
     }

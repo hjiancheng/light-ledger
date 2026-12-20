@@ -13,7 +13,7 @@
 | 技术栈 | Next.js 15 (App Router) + TypeScript + Tailwind CSS + SQLite (better-sqlite3) + Vitest；Docker；GitHub Actions |
 | AI 能力 | DeepSeek（OpenAI 兼容接口），`LLM_MOCK=1` 本地规则桩；带 8 秒超时与失败回退 |
 | Git 身份 | 本地仓库 `user.name=hjiancheng`、`user.email=3080487085@qq.com` |
-| 线上环境 | ⏳ **待确认**：A 国内云服务器 + Docker（推荐） / B 免费托管平台 + 外部数据库 /（WorkBuddy 发布仅作额外演示链接） |
+| 线上环境 | ✅ **已确认 A**：国内轻量云服务器（腾讯云 Ubuntu 22.04/24.04）+ Docker + GitHub Actions SSH 部署（WorkBuddy 发布仅作额外演示链接） |
 | 演示链接 | ⏳ 可选：骨架完成后发布到 WorkBuddy（需在发布前再次确认） |
 
 ### 环境检查结果（Prompt 0）
@@ -29,7 +29,7 @@
 |---|---|---|---|---|---|
 | P0 | 0 | 启动、环境检查、路线确认 | PLAN/AI_LOG 建立；仓库克隆；git 身份配置 | `chore: bootstrap project plan and ai log` | ✅ 已完成 |
 | P1 | 1 | 需求规格 | `spec.md` 含需求、数据模型、接口契约、验收标准、≥8 个可验证小任务；`.env.example` 就绪 | `docs: add spec.md and env example` | ✅ 已完成 |
-| P2 | 2 | 可部署骨架 + 首次上线 | 首页、`/health`、404/500 页、Dockerfile、`ci.yml`；本地 `lint/typecheck/build` 通过；**首次公网部署 `/health` 返回 200** | `chore: scaffold next.js app with health check` / `ci: add baseline workflow` / `docs: record first deployment` | ⏳ 待部署路线确认 |
+| P2 | 2 | 可部署骨架 + 首次上线 | 首页、`/health`、404/500 页、Dockerfile、`ci.yml`；本地 `lint/typecheck/build` 通过；**首次公网部署 `/health` 返回 200** | `chore: scaffold next.js app with health check` / `ci: add baseline workflow` / `docs: record first deployment` | ⏳ 待服务器首次上线 |
 | P3 | 3 | 账号与会话 | 注册/登录/登出/限流；种子脚本幂等；认证与隔离测试通过 | `test: add auth and isolation tests` / `feat: auth with sessions and rate limit` / `chore: seed script` | ⏳ |
 | P4 | 4 | 核心一：记账 | 交易与分类 API + 记一笔/列表页；金额解析、筛选分页、越权 404 测试通过 | `test: transaction validation` / `feat: transaction api` / `feat: ledger pages` | ⏳ |
 | P5 | 5 | 核心二：预算与提醒 | 预算 API + 状态机（80% 预警、>100% 超支、等于不算超支、Asia/Shanghai 月份边界）+ 预算条 UI；边界测试通过 | `test: budget boundary tests` / `feat: budget api and status` / `feat: budget ui` | ⏳ |
@@ -61,7 +61,7 @@
 
 ## 3. 待办 / 风险
 
-- [ ] **部署路线确认**（阻塞 P2 的「首次公网部署」及 P10–P11）：A 国内轻量云服务器 + Docker（推荐）/ B 免费托管平台 + 外部数据库。
+- [x] **部署路线确认**（2026-12-20）：A 国内轻量云服务器 + Docker + GitHub Actions SSH 部署；部署脚本/工作流/文档已就绪（`docs/deploy.md`），待租服务器并配置 Secrets 完成首次公网部署。
 - [ ] 发起 Git 推送前确认本机 GitHub 凭据（当前无 `gh`，无全局 credential helper）。
 - [ ] DeepSeek Key 已在聊天中出现过明文，建议轮换新 Key 后只写入本地 `.env` 与 GitHub Secrets。
 - [ ] 收集报告封面信息：班级、学号、姓名、指导教师、提交日期。
