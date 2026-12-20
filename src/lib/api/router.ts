@@ -4,11 +4,12 @@ import { openDb } from '../db';
 import { COOKIE_NAME, errorResponse, notFound, parseCookies, unauthorized } from '../http';
 import { logger } from '../logger';
 import { authRoutes } from './auth-routes';
+import { budgetRoutes } from './budget-routes';
 import { categoryRoutes } from './category-routes';
 import { transactionRoutes } from './transaction-routes';
 import type { Ctx, RouteDef } from './types';
 
-const routeDefs: RouteDef[] = [...authRoutes, ...categoryRoutes, ...transactionRoutes];
+const routeDefs: RouteDef[] = [...authRoutes, ...categoryRoutes, ...transactionRoutes, ...budgetRoutes];
 
 interface CompiledRoute extends RouteDef {
   regex: RegExp;
