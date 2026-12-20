@@ -11,7 +11,7 @@
 | `npm run typecheck` | ✅ 通过 | `tsc --noEmit`，无错误 |
 | `npm test` | ✅ 通过 | `Test Files 19 passed (19)`、`Tests 119 passed (119)`、`Duration 11.50s` |
 | `npm run build` | ✅ 通过 | Next.js 16.5.3（Turbopack）构建成功，生成 `/login`、`/transactions`、`/add`、`/stats`、`/categories`、`/settings`、`/health`、`/api/[...path]` 等路由 |
-| `PW_CHANNEL=chrome npx playwright test` | ✅ 通过 | `4 passed (10.4s)`：3 条功能冒烟（smoke.spec.ts）+ 1 条 375/768/1280 三宽度截图回归（responsive.spec.ts）；CI 中以 `npm run test:e2e`（Playwright Chromium）执行 |
+| `PW_CHANNEL=chrome npx playwright test` | ✅ 通过 | `5 passed (11.6s)`：4 条功能冒烟（smoke.spec.ts：白底主题/焦点、AI 快记建议分类、懒人一键识别并保存、设置页开关）+ 1 条 375/768/1280 三宽度截图回归（responsive.spec.ts）；CI 中以 `npm run test:e2e`（Playwright Chromium）执行 |
 
 `npm test` 摘要（节选）：
 
@@ -65,7 +65,7 @@
 | 17 | `tests/integration/ai-settings.test.ts`（13） | 默认状态、保存/更新/清除设置、预设白名单地址、自定义 Base URL 与模型校验、**自定义域名白名单**、用户隔离、密文入库且明文不入响应、用户 Key 覆盖 `LLM_MOCK=1` 驱动 AI 快记与账单分析、测试连接成功/失败与**限流 429**、**暂停/恢复大模型开关（暂停后仅走本地规则、禁止测试、保留 Key）** | 接口 | ✅ | ✅ |
 | 18 | `tests/unit/migrations.test.ts`（2） | 全新库 `migrate` 记录 3 个版本且第二次全部跳过；旧库（无 `system_key`/`enabled` 列）经 `openDb()` 自动补列并回填默认分类标识，AI 设置默认 `enabled=1`，迁移只记录一次 | 单元 | ✅ | ✅ |
 | 19 | `tests/unit/backup.test.ts`（3） | `VACUUM INTO` 快照含已提交数据且 `integrity_check=ok`；同秒备份自动追加序号；超保留份数清理最旧；恢复覆盖目标并清理 `-wal/-shm`；损坏备份拒绝恢复 | 单元 | ✅ | ✅ |
-| 20 | `tests/e2e/smoke.spec.ts` + `tests/e2e/responsive.spec.ts`（4 条） | 真实浏览器：白底主题 + 旧提示移除 + Tab 焦点可见性；AI 快记「健身房 30」→ 一键新建「运动健身」→ 保存入账；设置页保存 Key → 暂停 → 重新开启 → 清除；375 / 768 / 1280 三宽度无横向滚动并截图留档至 `docs/evidence/responsive/`（18 张） | E2E（Playwright） | ✅ | ✅（job `e2e`） |
+| 20 | `tests/e2e/smoke.spec.ts` + `tests/e2e/responsive.spec.ts`（5 条） | 真实浏览器：白底主题 + 旧提示移除 + Tab 焦点可见性；AI 快记「健身房 30」→ 一键新建「运动健身」→ 保存入账；懒人模式「昨天 奶茶 9」→ 点「识别并保存」直接入账且显示本地规则识别徽标；设置页保存 Key → 暂停（记一笔页显示「本地规则 · 已暂停大模型」且仍可代填）→ 重新开启 → 清除；375 / 768 / 1280 三宽度无横向滚动并截图留档至 `docs/evidence/responsive/`（18 张） | E2E（Playwright） | ✅ | ✅（job `e2e`） |
 
 ## 3. 真实缺陷与回归
 

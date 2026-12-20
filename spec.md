@@ -187,6 +187,13 @@
 - **告警**：`uptime.yml` 探活失败时，若配置 `ALERT_WEBHOOK_URL`（Secret）与 `ALERT_WEBHOOK_TYPE`（Variable：`wecom` 默认 / `feishu` / `dingtalk` / `generic`），发送包含 `/health` 地址与运行链接的文本通知；未配置时 warning 跳过。
 - **E2E 与响应式回归**：Playwright 在独立端口 3100 / 独立库 `data/e2e.sqlite` 跑 3 条功能冒烟（白底主题与旧提示移除 + Tab 焦点、AI 快记建议分类并保存、设置页保存→暂停→开启→清除）与 1 条 375/768/1280 三宽度无横向滚动截图回归（输出到 `docs/evidence/responsive/`）；CI 新增 `e2e` job 且 `deploy` 需 `[quality, e2e]` 全部通过。
 
+### FR-14 AI 记账助手：模式提示与「识别并保存」（扩展）
+
+- 「记一笔」页加载 `/api/ai/settings` 获知当前模式，在「一句话快记」标题旁显示徽标与说明：`user` → 「大模型识别」；`server` → 「大模型识别 · 服务器默认」；`mock` → 「本地规则识别」；`paused` → 「本地规则 · 已暂停大模型」。暂停或未配置 Key 时仍可用本地规则一键代填。
+- 保留「AI 识别」两段式（自动填好全部字段 → 用户核对 → 「保存记录」）；新增「识别并保存」：一次点击完成 `POST /api/ai/parse` → 成功后前端立即 `POST /api/transactions` → 跳转账单列表；`/api/ai/parse` 本身仍**不写库**，落库由用户点击该按钮确认。
+- 若草稿带 `suggestedCategory`，自动创建该分类（同名已存在则复用，冲突回退已有分类），创建失败时仍以草稿分类（通常为「其他」）保存；自动保存失败时保留已填表单/提示手动点「保存记录」。
+- 识别成功提示按模式措辞：大模型 `AI 已识别为…`；本地规则/暂停 `已按本地规则识别为…`。
+
 ---
 
 ## 5. 数据模型
@@ -352,6 +359,7 @@ users 1 ──< ai_calls
 | AC-14 | 已配置用户可 `PATCH /api/ai/settings {enabled:false}` 暂停大模型调用：返回 `enabled:false, mode:"paused"` 且保留脱敏 Key；暂停后 AI 快记与账单分析均为本地规则、不调用上游、测试连接 400；`{enabled:true}` 或再次保存后恢复调用；未配置用户切换返回 400；测试连接第 6 次/10 分钟返回 429。 |
 | AC-15 | 重命名默认分类「餐饮→吃饭」后 `POST /api/ai/parse`「午饭 15」命中改名后的分类；删除后落到「其他」并建议补建「餐饮」；旧库经 `openDb()` 自动补列并回填 `system_key`、`enabled=1`；`migrate` 重复执行跳过已记录迁移；备份可恢复且完整性校验通过。 |
 | AC-16 | 跨站 `Origin` 或 `Sec-Fetch-Site: cross-site` 的写请求返回 403 `CSRF_ORIGIN_MISMATCH`，同源 / 无 Origin 客户端正常；反向代理场景下 `Sec-Fetch-Site: same-origin`、匹配 `APP_URL` 或 `TRUSTED_ORIGINS` 的同源写请求放行，同站跨源仍 403；`AI_CUSTOM_API_HOSTS` 未命中时自定义服务商 400；E2E 3 条功能冒烟 + 三宽度截图回归通过，设置页 SSR 首屏不出现「设置加载中」。 |
+| AC-17 | 记一笔页按 `/api/ai/settings` 模式显示对应徽标（大模型识别 / 服务器默认 / 本地规则识别 / 本地规则 · 已暂停大模型）；点击「识别并保存」输入「昨天 奶茶 9」后直接保存为支出/餐饮/¥9.00/昨天并跳转账单，建议新分类时自动创建/复用，保存失败保留表单；`/api/ai/parse` 仍不写库；暂停后徽标与提示同步变化且代填可用。 |
 
 ---
 
@@ -430,3 +438,4 @@ users 1 ──< ai_calls
 | v1.3 | 2026-12-20 | 扩展 FR-11 用户自带大模型 API Key（BYOK）、AC-13；界面改为白底简约；移除统计页规则模式提示 |
 | v1.4 | 2026-12-20 | 扩展 FR-12 大模型调用开关、FR-13 安全 / 迁移 / 备份 / 告警 / E2E 加固与 AC-14~AC-16（提交 1d7b429） |
 | v1.4.1 | 2026-12-20 | 修复反向代理（预览网关）下同源登录被 CSRF 误拦：支持 `Sec-Fetch-Site: same-origin` 与 `APP_URL` / `TRUSTED_ORIGINS`；security 增至 7 项、全量 119 项（提交 7b9d4f8） |
+| v1.5 | 2026-12-20 | 扩展 FR-14 AI 记账助手模式徽标 / 「识别并保存」与 AC-17（提交 287b35b） |

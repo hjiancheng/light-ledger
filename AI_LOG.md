@@ -28,6 +28,8 @@
 
 | 14 | 2026-12-20 | 修复预览网关反代下登录 CSRF 误拦（线上反馈） | 用户发送线上登录截图：输入演示账号后提示「请求来源校验失败」 | **问题定位并修复**：新增的 CSRF Origin 校验只比对 Host / `X-Forwarded-Host` / `url.host` / `APP_URL`；WorkBuddy 预览网关改写了 Host 且未透传 `X-Forwarded-Host`，浏览器同源请求的 `Origin=https://light-ledger-65417.app.workbuddy.host` 与内部 Host 不匹配 → 403 `CSRF_ORIGIN_MISMATCH`。修复：① 浏览器 `Sec-Fetch-Site: same-origin` 时信任（`cross-site` 始终拒绝、`same-site` 仍按源比对拒绝）；② 支持 `APP_URL` 与新增 `TRUSTED_ORIGINS`（逗号分隔）信任来源；③ 预览发布启动命令注入 `APP_URL=https://light-ledger-65417.app.workbuddy.host`；补反向代理场景测试（3 种放行 + 同站跨源拒绝）并同步文档 | `security.test.ts` 7 项通过，全量 19 文件 119 项通过，lint / typecheck 通过；重新发布预览后用携带分享 Cookie + `Origin` 请求实测 POST `/api/auth/login` 不再返回 403（正确进入登录校验），页面可正常登录 | `fix: allow proxied same-origin csrf via fetch metadata and trusted origins`（7b9d4f8） |
 
+| 15 | 2026-12-20 | AI 记账助手模式提示 + 「识别并保存」（懒人模式） | 用户：「如果我确实很懒，就想要一个 AI 助手根据我输入的内容帮我一键填写好呢？你可以实现这个功能吗？」（此前已说明暂停大模型后 AI 识别仍走本地规则） | **采纳**：① 记一笔页加载 `/api/ai/settings`，按模式显示徽标与说明：大模型识别 / 大模型识别 · 服务器默认 / 本地规则识别 / 本地规则 · 已暂停大模型；② 保留「AI 识别」填表后再保存，新增「识别并保存」按钮：点击一次完成解析 →（如有建议分类先创建/复用）→ 保存交易 → 跳转账单页；③ 识别提示按模式区分「AI 已识别为…」/「已按本地规则识别为…」；自动保存失败保留表单并提示手工保存；`/api/ai/parse` 仍不写库 | 新增 E2E 用例：默认「本地规则识别」徽标 + 「昨天 奶茶 9」点「识别并保存」→ 账单出现支出/餐饮/-¥9.00；设置页暂停后跳转记一笔断言徽标为「本地规则 · 已暂停大模型」且仍可代填；`PW_CHANNEL=chrome npm run test:e2e` 5 passed（11.6s：4 功能冒烟 + 1 响应式）；Vitest 19 文件 119 项、lint / typecheck / build 通过 | `feat: ai assistant mode badge and one-click recognize-and-save`（287b35b） |
+
 ## 二、翻车记录（被测试捕获的 AI 缺陷）
 
 ### 翻车 #1：未传 `month` 时导出文件名用成了默认当月
@@ -63,7 +65,7 @@
 
 ## 三、迁移与跟进记录
 
-- [x] 第 0–14 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
+- [x] 第 0–15 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
 - [x] 翻车记录 2 条均为测试真实捕获、保留失败输出并有修复提交与回归结果。
 - [x] 2026-12-20 发布准备调整：WorkBuddy 发布沙箱安装依赖失败（锁文件 `resolved` 指向 npmmirror 被拒 `EALLOWREMOTE`；本机重装又发现原生模块 better-sqlite3 需 Visual Studio 现场编译失败）→ 锁文件下载地址改为官方 `registry.npmjs.org`，数据库驱动切换为 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 薄封装、移除 better-sqlite3 依赖与 Docker 编译工具）；复验 `npm ci`、lint、typecheck、65 项测试、`next build`、seed 全部通过。
 - [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。

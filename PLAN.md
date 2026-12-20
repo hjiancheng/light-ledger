@@ -37,7 +37,7 @@
 | P6 | 6 | 核心三：统计与导出 | 汇总/分类占比/每日趋势接口与页面；CSV（BOM + 防公式注入）；修复翻车 #1 | ✅ 已完成（fd96d76、ec4406f） |
 | P7 | 7 | 亮点：AI 一句话记账 | 成功解析不落库 + 超时/上游失败/非 JSON/低置信兜底 + 每用户限流；Mock 测试离线通过；前端回退手工表单；修复翻车 #2 | ✅ 已完成（6795995、ec4406f） |
 | P8 | 8 | 安全、错误、日志、监控 | 安全响应头 + CSP、404/500、统一错误格式、结构化日志、`/api/status`、故障演练记录 `docs/ops.md` | ✅ 已完成（7510ea3；`docs/ops.md`） |
-| P9 | 9 | 测试盘点与手工验收 | 全量 19 文件 119 测试通过 + Playwright E2E 4 条；`docs/test-report.md`、`docs/manual-acceptance.md` | ✅ 已完成（文档）；手工验收表待现场实测填写 |
+| P9 | 9 | 测试盘点与手工验收 | 全量 19 文件 119 测试通过 + Playwright E2E 5 条；`docs/test-report.md`、`docs/manual-acceptance.md` | ✅ 已完成（文档）；手工验收表待现场实测填写 |
 | P10 | 10 | CI/CD 定稿 | `ci.yml`（quality + main 自动部署）+ `rollback.yml` + `uptime.yml` + 分支保护清单 + `docs/ci-cd.md` | ✅ 已完成（7510ea3、docs）；待配置服务器 Secrets |
 | P11 | 11 | 成功 / 失败阻断 / 回滚证据 | 图 7-1、7-2、7-3 实际截图入库；`docs/evidence/records.md` 记录时间线 | ⏳ 待首次线上部署后执行 |
 | P12 | 12 | 交付文档收尾 | README（线上地址、演示账号、部署步骤、Git 地址）、`docs/ops.md`、`docs/ci-cd.md`、`docs/demo-script.md` | 🟡 文档已写完；README 线上地址待部署后回填 |
@@ -80,3 +80,4 @@
 | 2026-12-20 | 按用户要求改为白底简约风格；移除统计页规则模式提示；新增 `/settings` 设置页与用户自带大模型 API Key（AES-256-GCM 密文存储、用户 Key 优先、测试连接、清除 Key），测试增至 17 文件 104 项（c01afe3） |
 | 2026-12-20 | 工程完善：大模型调用开关（暂停/开启）；Playwright E2E 3 条冒烟 + 三宽度截图；CSRF Origin 校验 / HSTS / 自定义域名白名单 / 测试连接限流；默认分类 system_key；schema_migrations 版本表；备份恢复脚本与演练；探活失败 Webhook 告警；CI 增加 e2e job 并作为 deploy 前置。测试增至 19 文件 118 项 + E2E 4 条（1d7b429） |
 | 2026-12-20 | 修复线上预览反代网关下同源登录被 CSRF 误拦（`请求来源校验失败`）：支持 `Sec-Fetch-Site: same-origin` 与 `APP_URL` / `TRUSTED_ORIGINS` 信任来源；security 测试增至 7 项，全量 119 项（7b9d4f8） |
+| 2026-12-20 | 记一笔页加入识别模式徽标（大模型 / 本地规则 / 已暂停）与「识别并保存」一键入账（E2E 增至 5 条：4 功能冒烟 + 1 响应式；提交 287b35b） |
