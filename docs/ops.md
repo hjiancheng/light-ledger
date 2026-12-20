@@ -146,4 +146,5 @@ docker compose up -d && curl -fsS http://127.0.0.1:3000/health
 - **账号范围**：暂未实现密码找回、邮箱验证、多因素认证。
 - **密钥派生**：用户 Key 加密密钥绑定 `SESSION_SECRET`（见第 7 节）。
 - **监控**：仅 GitHub Actions 定时探活 + Webhook 失败通知 + 结构化日志，未接入 Prometheus / 集中日志平台。
+- **反向代理 / 预览网关**：若代理改写了 `Host`（如 WorkBuddy 预览链接），CSRF 校验依赖浏览器 `Sec-Fetch-Site: same-origin` 或服务端 `APP_URL` / `TRUSTED_ORIGINS` 信任来源；部署在自定义域名/反代后，请把 `APP_URL` 设为公网访问源，否则同源写请求（登录、记账等）会被判为 `CSRF_ORIGIN_MISMATCH`。WorkBuddy 预览发布时已通过启动命令传入 `APP_URL`。
 - **E2E**：`npm run test:e2e` 使用独立数据库 `data/e2e.sqlite` 与端口 3100，不触碰开发库与线上库；三宽度截图仅在本地/CI 运行时更新到 `docs/evidence/responsive/`。

@@ -181,7 +181,7 @@
 
 - **稳定分类映射**：`categories.system_key` 保存默认分类稳定标识（food / transport / shopping / study / entertainment / other / living / parttime / scholarship），AI 规则优先按 `system_key` 命中再按名称回退；默认分类被重命名后仍正确归类；被删除时建议补建原默认名称。唯一索引 `(user_id, type, system_key) WHERE system_key IS NOT NULL`。
 - **迁移版本化**：`schema_migrations(name, applied_at)` 记录已应用迁移；`runSqlMigrations` 只执行未记录的 `migrations/*.sql`；SQLite 加列由 `applySchemaUpgrades` 在 `openDb()` 幂等完成（兼容旧库并回填 `system_key`、`enabled=1`）。
-- **CSRF / HSTS**：所有写方法校验 `Origin`（缺失时回退 `Sec-Fetch-Site`），跨站返回 `403 CSRF_ORIGIN_MISMATCH`；响应头增加 `Strict-Transport-Security: max-age=31536000; includeSubDomains`。
+- **CSRF / HSTS**：所有写方法校验 `Origin` 与 Fetch Metadata：`Sec-Fetch-Site: cross-site` 一律拒绝；无 `Origin` 的客户端正常；`Origin` 与 Host / `X-Forwarded-Host` 一致、浏览器声明 `Sec-Fetch-Site: same-origin`、或命中 `APP_URL` / `TRUSTED_ORIGINS` 信任来源时放行（兼容反向代理改写 Host 的预览网关部署）；其余跨站返回 `403 CSRF_ORIGIN_MISMATCH`。响应头增加 `Strict-Transport-Security: max-age=31536000; includeSubDomains`。
 - **自定义服务商白名单**：`custom` 类型除 https 校验外，主机名必须命中 `AI_CUSTOM_API_HOSTS`（逗号分隔）；非生产环境允许 `localhost` / `127.0.0.1`；预设服务商不受影响。
 - **数据运维**：`npm run backup` 用 `VACUUM INTO` 生成一致性快照并 `PRAGMA integrity_check` 校验、按份数清理；`npm run restore` 校验后覆盖目标并清理 `-wal/-shm`（恢复前停应用）；Docker Compose 挂载 `./backups:/app/backups`。
 - **告警**：`uptime.yml` 探活失败时，若配置 `ALERT_WEBHOOK_URL`（Secret）与 `ALERT_WEBHOOK_TYPE`（Variable：`wecom` 默认 / `feishu` / `dingtalk` / `generic`），发送包含 `/health` 地址与运行链接的文本通知；未配置时 warning 跳过。
@@ -351,7 +351,7 @@ users 1 ──< ai_calls
 | AC-13 | 设置页可保存自己的 API Key（预设服务商用白名单地址；自定义 Base URL 正式环境仅 https）；GET/PUT/DELETE 响应与页面只回显末 4 位，数据库仅存 AES-256-GCM 密文，明文 Key 不出现在响应与日志；保存后 AI 快记与账单分析优先使用该用户 Key（覆盖全局 `LLM_MOCK=1`），其他用户仍走默认模式；「测试连接」与「清除我的 Key」可用。 |
 | AC-14 | 已配置用户可 `PATCH /api/ai/settings {enabled:false}` 暂停大模型调用：返回 `enabled:false, mode:"paused"` 且保留脱敏 Key；暂停后 AI 快记与账单分析均为本地规则、不调用上游、测试连接 400；`{enabled:true}` 或再次保存后恢复调用；未配置用户切换返回 400；测试连接第 6 次/10 分钟返回 429。 |
 | AC-15 | 重命名默认分类「餐饮→吃饭」后 `POST /api/ai/parse`「午饭 15」命中改名后的分类；删除后落到「其他」并建议补建「餐饮」；旧库经 `openDb()` 自动补列并回填 `system_key`、`enabled=1`；`migrate` 重复执行跳过已记录迁移；备份可恢复且完整性校验通过。 |
-| AC-16 | 跨站 `Origin` 或 `Sec-Fetch-Site: cross-site` 的写请求返回 403 `CSRF_ORIGIN_MISMATCH`，同源 / 无 Origin 客户端正常；`AI_CUSTOM_API_HOSTS` 未命中时自定义服务商 400；E2E 3 条功能冒烟 + 三宽度截图回归通过，设置页 SSR 首屏不出现「设置加载中」。 |
+| AC-16 | 跨站 `Origin` 或 `Sec-Fetch-Site: cross-site` 的写请求返回 403 `CSRF_ORIGIN_MISMATCH`，同源 / 无 Origin 客户端正常；反向代理场景下 `Sec-Fetch-Site: same-origin`、匹配 `APP_URL` 或 `TRUSTED_ORIGINS` 的同源写请求放行，同站跨源仍 403；`AI_CUSTOM_API_HOSTS` 未命中时自定义服务商 400；E2E 3 条功能冒烟 + 三宽度截图回归通过，设置页 SSR 首屏不出现「设置加载中」。 |
 
 ---
 
@@ -429,3 +429,4 @@ users 1 ──< ai_calls
 | v1.2 | 2026-12-20 | 扩展 FR-10 自定义分类与 AI 分类建议、AC-12 |
 | v1.3 | 2026-12-20 | 扩展 FR-11 用户自带大模型 API Key（BYOK）、AC-13；界面改为白底简约；移除统计页规则模式提示 |
 | v1.4 | 2026-12-20 | 扩展 FR-12 大模型调用开关、FR-13 安全 / 迁移 / 备份 / 告警 / E2E 加固与 AC-14~AC-16（提交 1d7b429） |
+| v1.4.1 | 2026-12-20 | 修复反向代理（预览网关）下同源登录被 CSRF 误拦：支持 `Sec-Fetch-Site: same-origin` 与 `APP_URL` / `TRUSTED_ORIGINS`；security 增至 7 项、全量 119 项（提交 7b9d4f8） |

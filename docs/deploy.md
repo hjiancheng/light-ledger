@@ -120,6 +120,7 @@ cat ~/.ssh/light_ledger_deploy
 > - `AI_CUSTOM_API_HOSTS=api.example.com`：允许「自定义（OpenAI 兼容）」服务域名；不配置则正式环境仅可使用预设服务商（DeepSeek / 通义千问 / 智谱 GLM / Kimi）。
 > - `BACKUP_DIR=/app/backups`、`BACKUP_KEEP=7`：备份目录与保留份数（compose 已将宿主机 `./backups` 挂载到 `/app/backups`）。
 > - 用户也可登录后在「设置」页填写自己的大模型 Key（加密入库、仅显示末 4 位），并随时暂停 / 开启大模型调用。
+> - `APP_URL=http://<公网IP>:3000`（经域名 / 反向代理访问时改为公开地址，如 `https://your.domain`；用于 Cookie Secure 与 CSRF 来源校验）；如有多域名前端可另配 `TRUSTED_ORIGINS=https://a.example.com,https://b.example.com`。直连 IP:3000 时 Host 与 Origin 一致，可不改。
 >
 > 上线后建议：配置 `HEALTH_URL` 与可选的 `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TYPE`（探活失败告警），并在服务器 crontab 添加每日备份（命令见 [ops.md](./ops.md) 第 5 节）。
 

@@ -10,7 +10,7 @@
 
 ## 状态
 
-🚧 功能、测试与工程加固已完成（19 个测试文件 118 项 + Playwright E2E 4 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
+🚧 功能、测试与工程加固已完成（19 个测试文件 119 项 + Playwright E2E 4 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
 
 ## 核心功能（3 核心 + 1 亮点）
 
@@ -31,7 +31,7 @@
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
-| 测试 | Vitest 3：19 个测试文件、118 个用例（单元 + 接口）+ Playwright E2E 4 条（3 条功能冒烟 + 1 条 375/768/1280 响应式截图回归） |
+| 测试 | Vitest 3：19 个测试文件、119 个用例（单元 + 接口）+ Playwright E2E 4 条（3 条功能冒烟 + 1 条 375/768/1280 响应式截图回归） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
 | CI/CD | GitHub Actions：`ci.yml`（quality：lint/typecheck/test/build → e2e：Playwright → main 自动 SSH 部署，任一失败阻止部署）、`rollback.yml`（手动回滚）、`uptime.yml`（每 15 分钟探活，失败可发 Webhook 告警） |
@@ -75,7 +75,8 @@ npm run migrate             # schema_migrations 记录版本，重复执行只�
 | `DATABASE_PATH` | SQLite 文件路径（本地 `./data/app.sqlite`，Docker `/app/data/app.sqlite`） |
 | `SESSION_SECRET` | 会话签名密钥（生产必填，≥16 字符，随机 64 位十六进制最佳） |
 | `SESSION_TTL_DAYS` | 会话有效天数（默认 7） |
-| `APP_URL` | 对外访问地址（用于 https 时给 Cookie 加 Secure） |
+| `APP_URL` | 对外访问地址（用于 https 时给 Cookie 加 Secure；反向代理 / 自定义域名部署时设为公开访问源，用于 CSRF 来源校验） |
+| `TRUSTED_ORIGINS` | 额外信任的请求来源（逗号分隔）；反向代理改写 Host 的部署（如预览网关、多域名前端）配置后，同源写请求可通过 CSRF 校验 |
 | `LLM_MOCK` | `1` 走本地规则桩；`0` 真实调用（需同时配置 `LLM_API_KEY`） |
 | `LLM_API_KEY` | 服务器默认大模型 Key，**仅服务端**，不进仓库、不下发前端；用户也可在「设置」页保存自己的 Key（优先于此处默认配置） |
 | `LLM_BASE_URL` / `LLM_MODEL` | 默认 `https://api.deepseek.com` / `deepseek-chat` |
@@ -163,7 +164,7 @@ Next.js 16 App Router (单进程，端口 3000)
 - 用户自带的 API Key 经 AES-256-GCM（密钥由 `SESSION_SECRET` 派生、域隔离）加密后存入 `user_ai_settings` 表；接口与页面只返回 `••••••••` + 末 4 位，日志和错误不打印 Key；自定义 Base URL 正式环境仅允许 `https://`。
 - 前端不读取服务端环境变量；`NEXT_PUBLIC_*` 未使用。AI Key 只在服务端调用 DeepSeek 时使用，日志与响应不打印 Key 与用户输入原文。
 - 生产构建自动加 CSP、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`，关闭 `x-powered-by`。
-- 写请求（POST/PUT/PATCH/DELETE）做 CSRF Origin / Fetch Metadata 校验（跨站返回 403 `CSRF_ORIGIN_MISMATCH`）；HSTS 与基础安全头已配置。
+- 写请求（POST/PUT/PATCH/DELETE）做 CSRF Origin / Fetch Metadata 校验（跨站返回 403 `CSRF_ORIGIN_MISMATCH`）；浏览器 `Sec-Fetch-Site: same-origin` 或命中 `APP_URL` / `TRUSTED_ORIGINS` 时放行（兼容反向代理改写 Host 的部署）；HSTS 与基础安全头已配置。
 - 登录失败 5 次/分钟限流；AI 解析 20 次/小时/用户限流；测试连接每用户 10 分钟最多 5 次；请求体 100KB 上限；所有 SQL 参数化；CSV 备注/分类防公式注入。
 - 自定义服务地址除 https 外还需命中 `AI_CUSTOM_API_HOSTS` 白名单（默认关闭自定义服务，预设服务商不受影响）。
 
