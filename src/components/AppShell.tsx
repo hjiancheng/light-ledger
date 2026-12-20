@@ -13,6 +13,7 @@ interface AppShellProps {
 const NAV = [
   { href: '/transactions', label: '账单' },
   { href: '/stats', label: '统计' },
+  { href: '/categories', label: '分类' },
 ] as const;
 
 export default function AppShell({ user, children }: AppShellProps) {
@@ -87,9 +88,19 @@ export default function AppShell({ user, children }: AppShellProps) {
           </span>
           <span className="text-base font-medium">轻记</span>
         </Link>
-        <button type="button" onClick={handleLogout} disabled={loggingOut} className="text-xs text-muted">
-          {loggingOut ? '退出中…' : '退出登录'}
-        </button>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/categories"
+            className={`text-xs transition-colors ${
+              isActive('/categories') ? 'font-medium text-brand' : 'text-muted hover:text-ink'
+            }`}
+          >
+            分类
+          </Link>
+          <button type="button" onClick={handleLogout} disabled={loggingOut} className="text-xs text-muted">
+            {loggingOut ? '退出中…' : '退出登录'}
+          </button>
+        </div>
       </header>
 
       <main className="px-4 pb-28 pt-5 md:pl-[15rem] md:pr-8 md:pt-8 lg:pl-[17rem] lg:pr-12">

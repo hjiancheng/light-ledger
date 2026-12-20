@@ -12,6 +12,11 @@ export interface RuleCategory {
   type: 'expense' | 'income';
 }
 
+export interface SuggestedCategory {
+  name: string;
+  type: 'expense' | 'income';
+}
+
 export interface QuickDraft {
   type: 'expense' | 'income';
   amountCents: number;
@@ -20,6 +25,8 @@ export interface QuickDraft {
   occurredAt: string;
   note: string;
   confidence: number;
+  /** 现有分类都不贴切时，AI 建议用户新建的分类（仅建议，不自动落库） */
+  suggestedCategory?: SuggestedCategory;
 }
 
 export type QuickResult =
@@ -42,6 +49,45 @@ const EXPENSE_RULES: Array<{ category: string; keywords: string[] }> = [
   { category: '娱乐', keywords: ['电影', '游戏', 'KTV', '唱歌', '演唱会', '旅游', '聚会', '娱乐', '桌游'] },
   { category: '购物', keywords: ['买', '淘宝', '京东', '拼多多', '衣服', '鞋', '日用', '超市', '购物'] },
 ];
+
+/**
+ * 现有默认分类覆盖不到、但大学生常见的新分类场景。
+ * 命中规则时：用户分类里已有同名分类就直接用；没有则落到「其他」并建议新建。
+ */
+const EXPENSE_SUGGEST_RULES: Array<{ category: string; keywords: string[] }> = [
+  {
+    category: '运动健身',
+    keywords: ['健身', '游泳', '瑜伽', '球馆', '球场', '羽毛球', '篮球', '足球', '跑步', '运动', '私教', '体育馆'],
+  },
+  { category: '医疗健康', keywords: ['药店', '买药', '医院', '看病', '挂号', '体检', '牙科', '看牙', '诊所', '医药'] },
+  { category: '通讯网络', keywords: ['话费', '流量', '宽带', '网费', '充话费', '校园网'] },
+  { category: '个人护理', keywords: ['理发', '剪头', '洗发水', '洗面奶', '护肤', '化妆品', '牙膏', '卫生纸'] },
+  { category: '人情往来', keywords: ['红包', '份子', '送礼', '礼物', '请客', '生日礼物'] },
+  { category: '快递物流', keywords: ['快递', '寄件', '邮费', '顺丰', '菜鸟'] },
+  { category: '数码电子', keywords: ['键盘', '鼠标', '耳机', '充电器', '数据线', 'U盘', '充电宝', '显示器'] },
+  { category: '住宿水电', keywords: ['房租', '水费', '电费', '物业', '住宿费', '宿舍费'] },
+  { category: '旅行出游', keywords: ['旅行', '旅游', '酒店', '民宿', '景区', '门票'] },
+  { category: '宠物', keywords: ['猫粮', '狗粮', '猫砂', '宠物', '兽医'] },
+];
+
+const SUGGEST_NAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9 ·-]{2,12}$/;
+
+/** 清洗 AI 建议的新分类名：允许中英文、数字、空格、·、-，长度 2~12，且不能是「其他」 */
+export function sanitizeSuggestedCategoryName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.trim();
+  if (!name || name === '其他') return null;
+  if (!SUGGEST_NAME_RE.test(name)) return null;
+  return name;
+}
+
+function exactCategory(
+  categories: RuleCategory[],
+  type: 'expense' | 'income',
+  name: string,
+): RuleCategory | undefined {
+  return categories.find((c) => c.type === type && c.name === name);
+}
 
 function shiftDate(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -78,6 +124,7 @@ export function parseWithRules(
   let type: 'expense' | 'income' = isIncome ? 'income' : 'expense';
   let matchedName = '其他';
   let confidence = 0.6;
+  let suggestedName: string | null = null;
 
   if (isIncome) {
     const rule = INCOME_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
@@ -89,35 +136,67 @@ export function parseWithRules(
   }
 
   if (type === 'expense') {
-    const rule = EXPENSE_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
-    if (rule) {
-      matchedName = rule.category;
-      confidence = 0.9;
+    // 1) 用户自己建过的分类名直接出现在输入里，优先命中（长名优先）
+    const direct = [...categories]
+      .filter((c) => c.type === 'expense' && c.name.length >= 2)
+      .sort((a, b) => b.name.length - a.name.length)
+      .find((c) => trimmed.includes(c.name));
+
+    if (direct) {
+      matchedName = direct.name;
+      confidence = 0.85;
     } else {
-      matchedName = '其他';
-      confidence = 0.6;
+      const rule = EXPENSE_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
+      const suggestRule = rule
+        ? undefined
+        : EXPENSE_SUGGEST_RULES.find((item) => item.keywords.some((keyword) => trimmed.includes(keyword)));
+
+      if (rule) {
+        matchedName = rule.category;
+        confidence = 0.9;
+      } else if (suggestRule) {
+        if (exactCategory(categories, 'expense', suggestRule.category)) {
+          matchedName = suggestRule.category;
+          confidence = 0.8;
+        } else {
+          matchedName = '其他';
+          confidence = 0.6;
+          suggestedName = suggestRule.category;
+        }
+      } else {
+        matchedName = '其他';
+        confidence = 0.6;
+      }
     }
   }
 
   const category = pickCategory(categories, type, matchedName);
   if (!category) return { ok: false, fallback: true, reason: 'low_confidence' };
 
+  // 规则命中的分类被用户删除时：改落「其他」并建议补建该分类
+  if (!suggestedName && matchedName !== '其他' && category.name !== matchedName) {
+    suggestedName = sanitizeSuggestedCategoryName(matchedName);
+    confidence = Math.min(confidence, 0.6);
+  }
+
   let occurredAt = today;
   if (trimmed.includes('前天')) occurredAt = shiftDate(today, -2);
   else if (trimmed.includes('昨天')) occurredAt = shiftDate(today, -1);
 
-  return {
-    ok: true,
-    draft: {
-      type,
-      amountCents,
-      categoryId: category.id,
-      categoryName: category.name,
-      occurredAt,
-      note: trimmed.slice(0, 100),
-      confidence: category.name === matchedName ? confidence : Math.min(confidence, 0.6),
-    },
+  const draft: QuickDraft = {
+    type,
+    amountCents,
+    categoryId: category.id,
+    categoryName: category.name,
+    occurredAt,
+    note: trimmed.slice(0, 100),
+    confidence: category.name === matchedName ? confidence : Math.min(confidence, 0.6),
   };
+  const safeSuggested = sanitizeSuggestedCategoryName(suggestedName);
+  if (safeSuggested && !exactCategory(categories, type, safeSuggested)) {
+    draft.suggestedCategory = { name: safeSuggested, type };
+  }
+  return { ok: true, draft };
 }
 
 function stripCodeFence(content: string): string {
@@ -144,11 +223,26 @@ function normalizeLlmOutput(raw: unknown, text: string, categories: RuleCategory
 
   const type = data.type;
   const rawCategory = data.category.trim();
-  const category =
-    categories.find((c) => c.type === type && c.name === rawCategory) ??
+  const exact = exactCategory(categories, type, rawCategory);
+  let category =
+    exact ??
     categories.find((c) => c.type === type && c.name === '其他') ??
     categories.find((c) => c.type === type);
   if (!category) return { ok: false, fallback: true, reason: 'invalid_output' };
+
+  let suggested: SuggestedCategory | undefined;
+  if (!exact) {
+    const suggestedName = sanitizeSuggestedCategoryName(data.suggestNewCategory);
+    if (suggestedName) {
+      const existing = exactCategory(categories, type, suggestedName);
+      if (existing) {
+        // 用户已经建过这个分类：直接使用，不再重复建议
+        category = existing;
+      } else {
+        suggested = { name: suggestedName, type };
+      }
+    }
+  }
 
   const today = todayInShanghai();
   const occurredAt =
@@ -156,25 +250,26 @@ function normalizeLlmOutput(raw: unknown, text: string, categories: RuleCategory
   const note =
     typeof data.note === 'string' && data.note.trim() !== '' ? data.note.trim().slice(0, 100) : text.trim().slice(0, 100);
 
-  return {
-    ok: true,
-    draft: {
-      type,
-      amountCents: amount.cents,
-      categoryId: category.id,
-      categoryName: category.name,
-      occurredAt,
-      note,
-      confidence: data.confidence,
-    },
+  const draft: QuickDraft = {
+    type,
+    amountCents: amount.cents,
+    categoryId: category.id,
+    categoryName: category.name,
+    occurredAt,
+    note,
+    confidence: data.confidence,
   };
+  if (suggested) draft.suggestedCategory = suggested;
+  return { ok: true, draft };
 }
 
 const SYSTEM_PROMPT = [
   '你是大学生记账助手，把用户的一句话解析成一条记账草稿。',
   '只输出一个 JSON 对象，不要输出任何解释或 markdown。',
   'JSON 字段：type("expense"|"income")、amount(字符串，最多两位小数的正数，单位元)、',
-  'category(字符串，必须从给定分类列表里选，且 type 与分类类型一致)、occurredAt(YYYY-MM-DD，时区 Asia/Shanghai)、',
+  'category(字符串，必须从给定分类列表里选，且 type 与分类类型一致；都不合适时填"其他")、',
+  'suggestNewCategory(可选字符串，2~12 个字：仅当 category 只能填"其他"、且存在更贴切的新分类名时填写，否则空字符串)、',
+  'occurredAt(YYYY-MM-DD，时区 Asia/Shanghai)、',
   'note(字符串，<=100 字)、confidence(0~1 的数字，表示你对解析结果的把握)。',
   '如果无法确定金额或类型，把 confidence 设为 0.2。',
 ].join('');

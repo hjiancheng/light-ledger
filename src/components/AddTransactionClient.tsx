@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import BudgetBar from '@/components/BudgetBar';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, ApiError } from '@/lib/api-client';
 import { centsToPlain, formatMoney } from '@/lib/money';
 import type {
   AiParseResponse,
@@ -43,6 +44,13 @@ export default function AddTransactionClient({ today }: { today: string }) {
   const [aiText, setAiText] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [aiNotice, setAiNotice] = useState<{ kind: 'success' | 'info'; text: string } | null>(null);
+  const [suggested, setSuggested] = useState<{ name: string; type: 'expense' | 'income' } | null>(null);
+  const [creatingSuggested, setCreatingSuggested] = useState(false);
+
+  const [newCatOpen, setNewCatOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatBusy, setNewCatBusy] = useState(false);
+  const [newCatError, setNewCatError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -70,8 +78,75 @@ export default function AddTransactionClient({ today }: { today: string }) {
 
   function changeType(next: 'expense' | 'income') {
     setType(next);
+    setSuggested(null);
+    setNewCatError('');
     const first = categories.find((c) => c.type === next);
     if (first) setCategoryId(String(first.id));
+  }
+
+  async function reloadCategories(): Promise<CategoryView[]> {
+    const res = await apiFetch<{ data: CategoryView[] }>('/api/categories');
+    setCategories(res.data);
+    return res.data;
+  }
+
+  /** 新建分类；若同名分类已存在（并发/重复点击），回退为直接使用已有分类 */
+  async function createCategory(name: string, catType: 'expense' | 'income'): Promise<CategoryView> {
+    const trimmed = name.trim();
+    try {
+      const res = await apiFetch<{ data: CategoryView }>('/api/categories', {
+        method: 'POST',
+        body: { name: trimmed, type: catType },
+      });
+      setCategories((prev) => [...prev, res.data]);
+      return res.data;
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'CATEGORY_EXISTS') {
+        const list = await reloadCategories();
+        const existing = list.find((c) => c.type === catType && c.name.toLowerCase() === trimmed.toLowerCase());
+        if (existing) return existing;
+      }
+      throw err;
+    }
+  }
+
+  async function submitNewCategory() {
+    const trimmed = newCatName.trim();
+    if (!trimmed) {
+      setNewCatError('请输入分类名称');
+      return;
+    }
+    setNewCatBusy(true);
+    setNewCatError('');
+    try {
+      const created = await createCategory(trimmed, type);
+      setCategoryId(String(created.id));
+      setNewCatName('');
+      setNewCatOpen(false);
+      setSuggested(null);
+      setAiNotice({ kind: 'success', text: `已新建分类「${created.name}」并选中，核对后点保存。` });
+    } catch (err) {
+      setNewCatError(err instanceof Error ? err.message : '新建分类失败，请重试');
+    } finally {
+      setNewCatBusy(false);
+    }
+  }
+
+  async function acceptSuggestedCategory() {
+    if (!suggested || creatingSuggested) return;
+    setCreatingSuggested(true);
+    try {
+      const created = await createCategory(suggested.name, suggested.type);
+      setType(created.type);
+      setCategoryId(String(created.id));
+      setSuggested(null);
+      setNewCatOpen(false);
+      setAiNotice({ kind: 'success', text: `已新建分类「${created.name}」并选中，核对后点保存。` });
+    } catch (err) {
+      setAiNotice({ kind: 'info', text: err instanceof Error ? err.message : '新建分类失败，请重试。' });
+    } finally {
+      setCreatingSuggested(false);
+    }
   }
 
   async function runParse(text: string) {
@@ -82,6 +157,7 @@ export default function AddTransactionClient({ today }: { today: string }) {
     }
     setAiBusy(true);
     setAiNotice(null);
+    setSuggested(null);
     try {
       const res = await apiFetch<AiParseResponse>('/api/ai/parse', { method: 'POST', body: { text: trimmed } });
       if (res.ok) {
@@ -92,14 +168,17 @@ export default function AddTransactionClient({ today }: { today: string }) {
         setOccurredAt(draft.occurredAt);
         setNote(draft.note);
         setError('');
+        setSuggested(draft.suggestedCategory ?? null);
         setAiNotice({
           kind: 'success',
           text: `AI 已识别为「${draft.categoryName}」${formatMoney(draft.amountCents)}，帮你填好了，核对后点保存。`,
         });
       } else {
+        setSuggested(null);
         setAiNotice({ kind: 'info', text: FALLBACK_TEXT[res.reason] ?? 'AI 暂时帮不上忙，请手工填写。' });
       }
     } catch {
+      setSuggested(null);
       setAiNotice({ kind: 'info', text: 'AI 请求失败，已切回手工记账，可以直接在下面填写。' });
     } finally {
       setAiBusy(false);
@@ -191,6 +270,31 @@ export default function AddTransactionClient({ today }: { today: string }) {
             {aiNotice.text}
           </p>
         )}
+        {suggested && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-brand/40 bg-brand-soft/60 px-3.5 py-2.5 text-sm">
+            <span className="text-ink">
+              现有分类都不太贴切，建议新建{suggested.type === 'expense' ? '支出' : '收入'}分类「
+              <span className="font-medium text-brand">{suggested.name}</span>」
+            </span>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void acceptSuggestedCategory()}
+                disabled={creatingSuggested}
+                className="btn-primary px-3.5 py-1.5 text-xs"
+              >
+                {creatingSuggested ? '添加中…' : '＋ 添加并使用'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSuggested(null)}
+                className="text-xs text-muted transition-colors hover:text-ink"
+              >
+                忽略
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       <form onSubmit={handleSubmit} className="card p-4 sm:p-6" noValidate>
@@ -236,9 +340,26 @@ export default function AddTransactionClient({ today }: { today: string }) {
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="category" className="label">
-              分类
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="category" className="label">
+                分类
+              </label>
+              <div className="mb-1 flex items-center gap-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewCatOpen((open) => !open);
+                    setNewCatError('');
+                  }}
+                  className="font-medium text-brand transition-colors hover:text-brand-dark"
+                >
+                  ＋ 新建分类
+                </button>
+                <Link href="/categories" className="text-muted transition-colors hover:text-ink">
+                  管理
+                </Link>
+              </div>
+            </div>
             <select
               id="category"
               className="input"
@@ -251,6 +372,39 @@ export default function AddTransactionClient({ today }: { today: string }) {
                 </option>
               ))}
             </select>
+            {newCatOpen && (
+              <div className="mt-2 rounded-xl border border-line bg-paper p-2.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    value={newCatName}
+                    onChange={(event) => {
+                      setNewCatName(event.target.value);
+                      setNewCatError('');
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void submitNewCategory();
+                      }
+                    }}
+                    maxLength={20}
+                    placeholder={`新${type === 'expense' ? '支出' : '收入'}分类名称`}
+                    aria-label="新分类名称"
+                    className="input"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void submitNewCategory()}
+                    disabled={newCatBusy}
+                    className="btn-primary shrink-0 px-4"
+                  >
+                    {newCatBusy ? '添加中…' : '添加'}
+                  </button>
+                </div>
+                {newCatError && <p className="field-error">{newCatError}</p>}
+                <p className="mt-1 text-[11px] text-muted">最多 20 个字，同一类型下不能重名；建好后会直接选中。</p>
+              </div>
+            )}
           </div>
           <div>
             <label htmlFor="occurredAt" className="label">

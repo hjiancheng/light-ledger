@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import BudgetBar from '@/components/BudgetBar';
 import { apiFetch } from '@/lib/api-client';
 import { centsToPlain, formatMoney } from '@/lib/money';
@@ -348,7 +349,9 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
         <section className="card p-4 sm:p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-base font-medium">分类预算</h2>
-            <span className="text-xs text-muted">给最容易超支的类目设个上限</span>
+            <Link href="/categories" className="text-xs font-medium text-brand transition-colors hover:text-brand-dark">
+              管理分类 →
+            </Link>
           </div>
           {categoryBudgets.length === 0 ? (
             <p className="rounded-xl bg-paper px-3.5 py-3 text-xs text-muted">还没有分类预算，可以在下面添加。</p>

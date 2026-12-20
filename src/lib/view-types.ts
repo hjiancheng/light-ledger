@@ -54,6 +54,8 @@ export interface AiDraft {
   occurredAt: string;
   note: string;
   confidence: number;
+  /** 现有分类都不贴切时，AI 建议新建的分类（用户确认后才会创建） */
+  suggestedCategory?: { name: string; type: 'expense' | 'income' };
 }
 
 export type AiFallbackReason = 'timeout' | 'upstream_error' | 'invalid_output' | 'low_confidence';
