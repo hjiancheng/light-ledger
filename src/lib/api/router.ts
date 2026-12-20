@@ -3,6 +3,7 @@ import { getSessionUser } from '../auth';
 import { openDb } from '../db';
 import { COOKIE_NAME, errorResponse, notFound, parseCookies, unauthorized } from '../http';
 import { logger } from '../logger';
+import { aiRoutes } from './ai-routes';
 import { authRoutes } from './auth-routes';
 import { budgetRoutes } from './budget-routes';
 import { categoryRoutes } from './category-routes';
@@ -16,6 +17,7 @@ const routeDefs: RouteDef[] = [
   ...transactionRoutes,
   ...budgetRoutes,
   ...statsRoutes,
+  ...aiRoutes,
 ];
 
 interface CompiledRoute extends RouteDef {

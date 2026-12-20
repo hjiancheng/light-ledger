@@ -56,7 +56,8 @@ export function formatMoney(cents: number, options: { symbol?: boolean; signed?:
 
 /** 从任意文本提取第一段金额（供 AI 规则桩使用），返回分或 null */
 export function extractAmountFromText(text: string): number | null {
-  const m = /(?:¥|￥|rmb|RMB)?\s*(\d{1,6}(?:\.\d{1,2})?)\s*(?:元|块|块钱)?/.exec(text);
+  // 前后边界：不能是更长数字/小数的一部分（避免把 9999999 截成 999999 误判为合法）
+  const m = /(?<![\d.])(?:¥|￥|rmb|RMB)?\s*(\d{1,6}(?:\.\d{1,2})?)(?![\d.])/.exec(text);
   if (!m) return null;
   const parsed = parseAmountToCents(m[1]);
   return parsed.ok ? parsed.cents : null;
