@@ -11,6 +11,7 @@ docs
 coverage
 *.md
 *.tsbuildinfo
+scripts/server
 Dockerfile
 docker-compose.yml
 README.md

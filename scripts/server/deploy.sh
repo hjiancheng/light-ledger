@@ -81,7 +81,7 @@ if ! wait_healthy; then
 fi
 
 echo "==> [4/5] 写入演示数据（幂等，可重复执行）"
-if ! docker compose exec -T app npm run seed; then
+if ! docker compose exec -T app npm run seed < /dev/null; then
   echo "WARN: 演示数据初始化失败，不阻断本次上线；可稍后在服务器手动执行：docker compose exec app npm run seed"
 fi
 
