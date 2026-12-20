@@ -20,6 +20,8 @@
 | 9 | 2026-12-20 | WorkBuddy 演示发布 | 用户要求「先把项目部署在 WorkBuddy 上，给一个演示链接」 | **出现问题并修复**：首次发布 `SITES_INSTALL_FAILED`（锁文件 `resolved` 指向 npmmirror → `EALLOWREMOTE`；本机重装又暴露 better-sqlite3 需现场编译 C++ 且无 VS 工具）→ 把锁文件地址改为官方 `registry.npmjs.org`，数据库驱动改成 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 封装，移除 better-sqlite3 与 Dockerfile 编译工具）→ 重新发布成功 | 发布成功：`verified:true`、`deployedAs:http-service`；实测线上：完整分享链接落地 `/login` 200，`/health` 返回 `{"status":"ok","db":"ok"}`，演示账号登录 200，`/transactions` 200（5 条种子数据），`/api/ai/parse`（`LLM_MOCK=1` 规则桩）返回「午饭 15」草稿 | `fix: switch to built-in node:sqlite and official npm registry lock URLs`（59dcfd7） |
 | 10 | 2026-12-20 | AI 自动账单分析（扩展） | 用户需求：「我想要你加一个AI自动分析账单的功能」；要求分析月度账单、给出健康度与建议，并沿用大模型 + 失败/超时兜底的思路 | **采纳**：新增 `src/lib/analysis.ts`（聚合事实 `buildAnalysisFacts`、规则分析 `buildRuleAnalysis`、真实 LLM 解读 + 失败回退）与 `POST /api/ai/analyze`；统计页新增「AI 账单分析」卡片（健康度评分、结论摘要、洞察卡片、建议，「重新分析」按钮与来源/兜底标注）；只把聚合指标发送给模型，不含备注原文；与 FR-7 共用限流与 `ai_calls` | 新增测试 13 项（unit 6 + integration 7）一次通过；全量 13 文件 78 项通过，lint / typecheck / build 通过；本地生产模式实测演示账号：`source:rules`、score 87「优秀」，统计页含「AI 账单分析」 | `feat: AI monthly bill analysis with rule fallback (POST /api/ai/analyze)`（f10e6f9） |
 
+| 11 | 2026-12-20 | 自定义分类与 AI 自动建议新分类（扩展） | 用户需求：「我感觉这个分类可能不太全面，不一定能满足用户的需求，所以我想让你加一个给用户自动添加分类的功能」 | **采纳**：① 新增 `/categories` 分类管理页（`CategoriesClient.tsx`）支持支出 / 收入分类新增、重命名、删除，桌面侧栏、移动端顶部与统计页加入口；② 「记一笔」页分类下拉旁支持内联「＋ 新建分类」并自动选中，重名时回退选择已有同名分类；③ `llm.ts` 规则桩新增常见新分类映射（运动健身、医疗健康、通讯网络、个人护理、人情往来、快递物流、数码电子、住宿水电、旅行出游、宠物），并支持用户自定义分类名直接命中；④ 真实模型新增可选 `suggestNewCategory`，经清洗校验后以 `draft.suggestedCategory = { name, type }` 返回，**仅建议不落库**，前端展示「添加并使用」按钮点击才 `POST /api/categories`，非法 / 过长 / 重名建议忽略或直接选用已有分类 | 先提交失败测试（unit 8 + integration 5），实现后 13 项新增测试全部通过；全量 15 文件 91 项测试通过，lint / typecheck / build 通过；本地生产模式实测：`/categories` 200，`/add` 含「新建分类」入口，「健身房 30」解析为 `categoryName:"其他", suggestedCategory:{name:"运动健身",type:"expense"}`，创建「运动健身」后再次解析直接命中该分类，重名返回 409，删除返回 204 | `test: add ai category suggestion rules and api tests (red)` → `feat: custom category management and ai category suggestions` |
+
 ## 二、翻车记录（被测试捕获的 AI 缺陷）
 
 ### 翻车 #1：未传 `month` 时导出文件名用成了默认当月
@@ -38,7 +40,7 @@
 - **根因分析**：把「筛选默认值」当成了「请求是否携带 month」，没有区分「默认查询当月」和「文件名规则」两个语义。
 - **我的修正提示词**：「导出文件名按请求是否带 month 决定：带 → light-ledger-YYYY-MM.csv；不带 → light-ledger-all.csv。」
 - **修复提交**：`fd96d76`（`feat: stats api and csv export with formula-injection guard`，同一提交内含 `fix`）
-- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 65 项仍全部通过。
+- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 91 项仍全部通过。
 
 ### 翻车 #2：金额提取正则缺少边界，把超限的 7 位数截成 6 位数
 
@@ -55,7 +57,7 @@
 
 ## 三、迁移与跟进记录
 
-- [x] 第 0–8 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
+- [x] 第 0–11 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
 - [x] 翻车记录 2 条均为测试真实捕获、保留失败输出并有修复提交与回归结果。
 - [x] 2026-12-20 发布准备调整：WorkBuddy 发布沙箱安装依赖失败（锁文件 `resolved` 指向 npmmirror 被拒 `EALLOWREMOTE`；本机重装又发现原生模块 better-sqlite3 需 Visual Studio 现场编译失败）→ 锁文件下载地址改为官方 `registry.npmjs.org`，数据库驱动切换为 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 薄封装、移除 better-sqlite3 依赖与 Docker 编译工具）；复验 `npm ci`、lint、typecheck、65 项测试、`next build`、seed 全部通过。
 - [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。

@@ -20,6 +20,7 @@
 4. **亮点 · AI 一句话记账**：输入「午饭 15」「昨天 奶茶 ¥9」自动解析成草稿并预填表单，**不直接落库**；DeepSeek（OpenAI 兼容）超时 8 秒，超时 / 上游失败 / 非法输出 / 低置信度一律返回 `fallback:true` 并回退手工表单；无 Key 或 `LLM_MOCK=1` 时走本地规则桩，离线可测可演示。
 5. **账号与安全**：注册 / 登录 / 登出、scrypt 密码哈希、HttpOnly 会话 Cookie、登录限流、严格用户数据隔离（越权统一 404）。
 6. **AI 自动账单分析**：统计页自动生成月度「财务健康度」评分、收支/预算/环比/支出大头等洞察与可执行建议；`POST /api/ai/analyze` 只发送聚合指标（不含备注原文），DeepSeek 超时/失败/输出非法时自动回退本地规则分析并在界面标注「本地规则兜底」。
+7. **自定义分类与 AI 分类建议**：分类管理页 `/categories` 支持新增 / 重命名 / 删除支出与收入分类；「记一笔」页可内联「＋ 新建分类」并自动选中；AI 快记遇到现有分类不贴切（如「健身房 30」）时建议新建「运动健身」，用户点「添加并使用」才创建——**建议只是草稿，不会自动写入分类表或交易表**。
 
 ## 技术栈（实际安装版本）
 
@@ -27,7 +28,7 @@
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
-| 测试 | Vitest 3：13 个测试文件、78 个用例（单元 + 接口） |
+| 测试 | Vitest 3：15 个测试文件、91 个用例（单元 + 接口） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
 | CI/CD | GitHub Actions：`ci.yml`（lint/typecheck/test/build + main 自动 SSH 部署）、`rollback.yml`（手动回滚）、`uptime.yml`（定时探活） |
@@ -73,7 +74,7 @@ npm run build
 ```
 qingji/
 ├─ src/
-│  ├─ app/              # 页面（/login /transactions /add /stats）、/health、/api/[...path]
+│  ├─ app/              # 页面（/login /transactions /add /stats /categories）、/health、/api/[...path]
 │  ├─ components/       # 暖白风格 UI 组件（AppShell、AuthForm、TransactionsClient…）
 │  ├─ lib/              # db、auth、money、budget、csv、llm、analysis、http、logger、api 路由与客户封装
 │  ├─ instrumentation.ts# 启动时确保数据库表存在
@@ -92,7 +93,7 @@ qingji/
    │  HTML + Cookie(qj_session)
    ▼
 Next.js 16 App Router (单进程，端口 3000)
-   ├─ 页面 /login /transactions /add /stats   （Server Component 校验会话 → Client Component 调 API）
+   ├─ 页面 /login /transactions /add /stats /categories   （Server Component 校验会话 → Client Component 调 API）
    ├─ /health、/api/status                   （健康检查，真实查询 DB）
    └─ /api/[...path] 统一 API 入口
         ├─ 鉴权（HMAC 会话 token）→ 统一错误格式 → 路由处理
@@ -117,7 +118,7 @@ Next.js 16 App Router (单进程，端口 3000)
 | 模块 | 接口 |
 |---|---|
 | 认证 | `POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` |
-| 分类 | `GET/POST /api/categories`、`PATCH/DELETE /api/categories/:id` |
+| 分类 | `GET/POST /api/categories`、`PATCH/DELETE /api/categories/:id`（新增 / 改名 / 删除；AI 快记可建议新分类，确认后调用新增） |
 | 交易 | `GET/POST /api/transactions`、`GET/PATCH/DELETE /api/transactions/:id` |
 | 预算 | `GET/PUT /api/budgets`、`DELETE /api/budgets/:id` |
 | 统计 / 导出 | `GET /api/stats?month=YYYY-MM`、`GET /api/export/transactions` |
