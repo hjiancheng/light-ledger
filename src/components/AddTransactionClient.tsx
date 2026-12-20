@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import BudgetBar from '@/components/BudgetBar';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { centsToPlain, formatMoney } from '@/lib/money';
+import type { AiMode } from '@/lib/ai-settings-types';
 import type {
   AiParseResponse,
   BudgetListResponse,
@@ -43,6 +44,7 @@ export default function AddTransactionClient({ today }: { today: string }) {
 
   const [aiText, setAiText] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
+  const [assistantMode, setAssistantMode] = useState<AiMode>('mock');
   const [aiNotice, setAiNotice] = useState<{ kind: 'success' | 'info'; text: string } | null>(null);
   const [suggested, setSuggested] = useState<{ name: string; type: 'expense' | 'income' } | null>(null);
   const [creatingSuggested, setCreatingSuggested] = useState(false);
@@ -56,13 +58,15 @@ export default function AddTransactionClient({ today }: { today: string }) {
     let cancelled = false;
     (async () => {
       try {
-        const [cats, budgets] = await Promise.all([
+        const [cats, budgets, aiSettings] = await Promise.all([
           apiFetch<{ data: CategoryView[] }>('/api/categories'),
           apiFetch<BudgetListResponse>(`/api/budgets?month=${month}`),
+          apiFetch<{ data: { mode: AiMode } }>('/api/ai/settings').catch(() => null),
         ]);
         if (cancelled) return;
         setCategories(cats.data);
         setBudget(budgets.data.find((b) => b.categoryId === null) ?? null);
+        if (aiSettings) setAssistantMode(aiSettings.data.mode);
         const first = cats.data.find((c) => c.type === 'expense');
         if (first) setCategoryId((prev) => prev || String(first.id));
       } catch {
@@ -149,7 +153,33 @@ export default function AddTransactionClient({ today }: { today: string }) {
     }
   }
 
-  async function runParse(text: string) {
+  const assistantBadge =
+    assistantMode === 'user'
+      ? {
+          label: '大模型识别',
+          cls: 'bg-brand-soft text-brand',
+          hint: '已启用你的大模型：AI 助手会按更自然的说法识别，帮你一次填好全部字段。',
+        }
+      : assistantMode === 'paused'
+        ? {
+            label: '本地规则 · 已暂停大模型',
+            cls: 'bg-subtle text-muted',
+            hint: '已暂停大模型调用：仍可用本地规则一键代填，不会请求外部模型；可在「设置」页重新开启。',
+          }
+        : assistantMode === 'server'
+          ? {
+              label: '大模型识别 · 服务器默认',
+              cls: 'bg-brand-soft text-brand',
+              hint: '使用服务器默认大模型：帮你一次填好全部字段。',
+            }
+          : {
+              label: '本地规则识别',
+              cls: 'bg-subtle text-muted',
+              hint: '当前未配置大模型 Key：先用本地规则一键代填，常见说法都能识别；可在「设置」页接入大模型。',
+            };
+  const assistantSourceText = assistantMode === 'user' || assistantMode === 'server' ? 'AI 已识别为' : '已按本地规则识别为';
+
+  async function runParse(text: string, autoSave = false) {
     const trimmed = text.trim();
     if (!trimmed) {
       setAiNotice({ kind: 'info', text: '先输入一句话，比如「午饭 15」。' });
@@ -169,9 +199,46 @@ export default function AddTransactionClient({ today }: { today: string }) {
         setNote(draft.note);
         setError('');
         setSuggested(draft.suggestedCategory ?? null);
+
+        if (autoSave) {
+          // 识别并保存：用户主动点按钮 = 确认；若 AI 建议了新分类，先自动创建（已存在则复用）再入账
+          let saveCategoryId = draft.categoryId;
+          if (draft.suggestedCategory) {
+            try {
+              const created = await createCategory(draft.suggestedCategory.name, draft.suggestedCategory.type);
+              saveCategoryId = created.id;
+              setCategoryId(String(created.id));
+            } catch {
+              // 建分类失败时保留草稿分类（通常为「其他」），照常保存不阻塞
+            }
+          }
+          try {
+            await apiFetch('/api/transactions', {
+              method: 'POST',
+              body: {
+                type: draft.type,
+                amount: centsToPlain(draft.amountCents),
+                categoryId: saveCategoryId,
+                occurredAt: draft.occurredAt,
+                note: draft.note,
+              },
+            });
+            router.replace('/transactions');
+            router.refresh();
+            return;
+          } catch (err) {
+            setSuggested(null);
+            setAiNotice({
+              kind: 'info',
+              text: `已帮你填好表单，但自动保存失败：${err instanceof Error ? err.message : '请检查后点「保存记录」重试'}`,
+            });
+            return;
+          }
+        }
+
         setAiNotice({
           kind: 'success',
-          text: `AI 已识别为「${draft.categoryName}」${formatMoney(draft.amountCents)}，帮你填好了，核对后点保存。`,
+          text: `${assistantSourceText}「${draft.categoryName}」${formatMoney(draft.amountCents)}，已帮你填好，核对后点保存；想更省事可直接点「识别并保存」。`,
         });
       } else {
         setSuggested(null);
@@ -225,25 +292,36 @@ export default function AddTransactionClient({ today }: { today: string }) {
       <BudgetBar budget={budget} month={month} showManageLink />
 
       <section className="card p-4 sm:p-5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-medium">一句话快记</h2>
-          <span className="rounded-pill bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">AI</span>
+          <span className={`rounded-pill px-2 py-0.5 text-[11px] font-medium ${assistantBadge.cls}`}>
+            {assistantBadge.label}
+          </span>
         </div>
-        <p className="mt-1 text-xs text-muted">说一句「午饭 15」或「打车 12.5」，我来帮你填好下面的表单。</p>
-        <form onSubmit={handleAiSubmit} className="mt-3 flex items-center gap-2">
-          <div className="relative flex-1">
-            <input
-              value={aiText}
-              onChange={(event) => setAiText(event.target.value)}
-              maxLength={200}
-              placeholder="比如：午饭 15"
-              className="input rounded-pill pr-3 pl-4"
-              aria-label="一句话快记输入框"
-            />
+        <p className="mt-1 text-xs leading-5 text-muted">{assistantBadge.hint}</p>
+        <form onSubmit={handleAiSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <input
+            value={aiText}
+            onChange={(event) => setAiText(event.target.value)}
+            maxLength={200}
+            placeholder="比如：午饭 15 / 昨天打车 12.5"
+            className="input rounded-pill px-4 sm:min-w-0 sm:flex-1"
+            aria-label="一句话快记输入框"
+          />
+          <div className="flex gap-2">
+            <button type="submit" disabled={aiBusy} className="btn-primary flex-1 px-5 sm:flex-none">
+              {aiBusy ? '识别中…' : 'AI 识别'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void runParse(aiText, true)}
+              disabled={aiBusy}
+              title="识别后直接保存，无需再点「保存记录」"
+              className="btn-ghost flex-1 px-4 sm:flex-none"
+            >
+              识别并保存
+            </button>
           </div>
-          <button type="submit" disabled={aiBusy} className="btn-primary shrink-0 px-5">
-            {aiBusy ? '识别中…' : 'AI 识别'}
-          </button>
         </form>
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {EXAMPLES.map((example) => (

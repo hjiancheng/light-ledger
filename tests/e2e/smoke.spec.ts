@@ -78,6 +78,21 @@ test.describe('轻记端到端冒烟', () => {
     await expect(newRow).toContainText('运动健身');
   });
 
+  test('懒人模式：一句话点「识别并保存」直接填好并入账，默认显示本地规则识别徽标', async ({ page }) => {
+    await loginAsDemo(page);
+    await page.goto('/add');
+    await expect(page.getByText('本地规则识别', { exact: true })).toBeVisible();
+
+    await page.getByLabel('一句话快记输入框').fill('昨天 奶茶 9');
+    await page.getByRole('button', { name: '识别并保存' }).click();
+
+    await expect(page).toHaveURL(/\/transactions$/);
+    const row = page.locator('li').filter({ hasText: '昨天 奶茶 9' }).first();
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('餐饮');
+    await expect(row).toContainText('-¥9.00');
+  });
+
   test('设置页：保存 Key → 暂停大模型调用 → 重新开启 → 清除 Key', async ({ page }) => {
     await loginAsDemo(page);
     await page.goto('/settings');
@@ -97,6 +112,12 @@ test.describe('轻记端到端冒烟', () => {
     await expect(page.getByRole('button', { name: '开启大模型调用' })).toBeVisible();
     await expect(page.getByText('当前已暂停：不会调用任何大模型')).toBeVisible();
     await expect(page.getByRole('button', { name: '测试连接' })).toBeDisabled();
+
+    // 暂停后「记一笔」仍可用本地规则一键代填，并明确标注模式
+    await page.goto('/add');
+    await expect(page.getByText('本地规则 · 已暂停大模型', { exact: true })).toBeVisible();
+    await expect(page.getByText('仍可用本地规则一键代填', { exact: false })).toBeVisible();
+    await page.goto('/settings');
 
     await page.getByRole('button', { name: '开启大模型调用' }).click();
     await expect(page.getByText('已接入我的大模型')).toBeVisible();
