@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { budgetPercent, budgetStatus } from './budget';
-import { getLlmConfig, type LlmConfig } from './config';
+import type { LlmConfig } from './config';
+import { getEffectiveLlmConfig } from './user-ai';
 import { daysInMonth, isValidMonthStr } from './dates';
 import type { Db } from './db';
 import { AppError, badRequest } from './http';
@@ -404,7 +405,7 @@ export async function analyzeBills(
   options: { fetchImpl?: typeof fetch; cfg?: LlmConfig } = {},
 ): Promise<AnalyzeResponse> {
   if (!isValidMonthStr(month)) throw badRequest('月份格式不正确，应为 YYYY-MM');
-  const cfg = options.cfg ?? getLlmConfig();
+  const cfg = options.cfg ?? getEffectiveLlmConfig(db, userId);
 
   const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const used = db

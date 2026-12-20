@@ -160,7 +160,7 @@ export default function CategoriesClient() {
 
       <section className="card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-pill border border-line bg-paper p-1" role="tablist" aria-label="分类类型">
+          <div className="inline-flex rounded-pill border border-line bg-subtle p-1" role="tablist" aria-label="分类类型">
             {(
               [
                 { key: 'expense', label: '支出分类', count: expenseCount },
@@ -300,13 +300,13 @@ export default function CategoriesClient() {
                   ) : (
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-paper text-sm font-medium text-brand">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-subtle text-sm font-medium text-brand">
                           {cat.name.slice(0, 1)}
                         </span>
                         <span className="truncate text-sm font-medium">{cat.name}</span>
                         <span
                           className={`shrink-0 rounded-pill px-2 py-0.5 text-[11px] ${
-                            cat.isDefault ? 'bg-paper text-muted' : 'bg-brand-soft text-brand'
+                            cat.isDefault ? 'bg-subtle text-muted' : 'bg-brand-soft text-brand'
                           }`}
                         >
                           {cat.isDefault ? '默认' : '自定义'}

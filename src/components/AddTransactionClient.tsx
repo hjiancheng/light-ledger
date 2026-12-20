@@ -264,7 +264,7 @@ export default function AddTransactionClient({ today }: { today: string }) {
           <p
             role="status"
             className={`mt-3 rounded-xl px-3.5 py-2.5 text-sm ${
-              aiNotice.kind === 'success' ? 'bg-brand-soft text-brand' : 'bg-paper text-muted'
+              aiNotice.kind === 'success' ? 'bg-brand-soft text-brand' : 'bg-subtle text-muted'
             }`}
           >
             {aiNotice.text}
@@ -373,7 +373,7 @@ export default function AddTransactionClient({ today }: { today: string }) {
               ))}
             </select>
             {newCatOpen && (
-              <div className="mt-2 rounded-xl border border-line bg-paper p-2.5">
+              <div className="mt-2 rounded-xl border border-line bg-subtle p-2.5">
                 <div className="flex items-center gap-2">
                   <input
                     value={newCatName}

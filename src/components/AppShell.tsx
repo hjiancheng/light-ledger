@@ -14,6 +14,7 @@ const NAV = [
   { href: '/transactions', label: '账单' },
   { href: '/stats', label: '统计' },
   { href: '/categories', label: '分类' },
+  { href: '/settings', label: '设置' },
 ] as const;
 
 export default function AppShell({ user, children }: AppShellProps) {
@@ -37,8 +38,8 @@ export default function AppShell({ user, children }: AppShellProps) {
   const displayName = user.nickname || user.email.split('@')[0];
 
   return (
-    <div className="min-h-screen bg-paper">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-[#FBF9F5] px-5 py-6 md:flex">
+    <div className="min-h-screen bg-white">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-white px-5 py-6 md:flex">
         <Link href="/transactions" className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-base font-medium text-white">
             轻
@@ -55,7 +56,7 @@ export default function AppShell({ user, children }: AppShellProps) {
               key={item.href}
               href={item.href}
               className={`rounded-xl px-3.5 py-2.5 text-sm transition-colors ${
-                isActive(item.href) ? 'bg-white font-medium text-ink shadow-soft' : 'text-muted hover:bg-white/70 hover:text-ink'
+                isActive(item.href) ? 'bg-brand-soft font-medium text-brand' : 'text-muted hover:bg-subtle hover:text-ink'
               }`}
             >
               {item.label}
@@ -67,7 +68,7 @@ export default function AppShell({ user, children }: AppShellProps) {
           ＋ 记一笔
         </Link>
 
-        <div className="mt-auto rounded-2xl bg-white p-3.5 text-xs shadow-soft">
+        <div className="mt-auto rounded-2xl bg-subtle p-3.5 text-xs">
           <p className="truncate font-medium text-ink">{displayName}</p>
           <p className="mt-0.5 truncate text-muted">{user.email}</p>
           <button
@@ -81,7 +82,7 @@ export default function AppShell({ user, children }: AppShellProps) {
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-paper/95 px-4 py-3 backdrop-blur md:hidden">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-white/95 px-4 py-3 backdrop-blur md:hidden">
         <Link href="/transactions" className="flex items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-sm font-medium text-white">
             轻
@@ -96,6 +97,14 @@ export default function AppShell({ user, children }: AppShellProps) {
             }`}
           >
             分类
+          </Link>
+          <Link
+            href="/settings"
+            className={`text-xs transition-colors ${
+              isActive('/settings') ? 'font-medium text-brand' : 'text-muted hover:text-ink'
+            }`}
+          >
+            设置
           </Link>
           <button type="button" onClick={handleLogout} disabled={loggingOut} className="text-xs text-muted">
             {loggingOut ? '退出中…' : '退出登录'}

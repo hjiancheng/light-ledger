@@ -1,8 +1,9 @@
-import { getLlmConfig, type LlmConfig } from './config';
+import type { LlmConfig } from './config';
 import { isValidDateStr, todayInShanghai } from './dates';
 import type { Db } from './db';
 import { AppError } from './http';
 import { extractAmountFromText, parseAmountToCents } from './money';
+import { getEffectiveLlmConfig } from './user-ai';
 
 export type LlmFallbackReason = 'timeout' | 'upstream_error' | 'invalid_output' | 'low_confidence';
 
@@ -360,7 +361,7 @@ export async function parseQuickEntry(
   text: string,
   options: { fetchImpl?: typeof fetch; categories?: RuleCategory[] } = {},
 ): Promise<QuickResult> {
-  const cfg = getLlmConfig();
+  const cfg = getEffectiveLlmConfig(db, userId);
   const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const used = db
     .prepare('SELECT COUNT(*) AS n FROM ai_calls WHERE user_id = ? AND created_at >= ?')

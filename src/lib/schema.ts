@@ -65,4 +65,15 @@ CREATE TABLE IF NOT EXISTS ai_calls (
   created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_ai_calls_user_time ON ai_calls(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS user_ai_settings (
+  user_id            INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  provider           TEXT    NOT NULL CHECK (provider IN ('deepseek','qwen','zhipu','kimi','custom')),
+  base_url           TEXT    NOT NULL,
+  model              TEXT    NOT NULL,
+  api_key_ciphertext TEXT    NOT NULL,
+  api_key_last4      TEXT    NOT NULL DEFAULT '',
+  created_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 `;

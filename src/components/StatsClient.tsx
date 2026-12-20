@@ -223,7 +223,7 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
             <h2 className="text-base font-medium">AI 账单分析</h2>
             <span className="rounded-pill bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">AI</span>
             {analysis && (
-              <span className="rounded-pill bg-paper px-2 py-0.5 text-[11px] text-muted">
+              <span className="rounded-pill bg-subtle px-2 py-0.5 text-[11px] text-muted">
                 {analysis.source === 'llm'
                   ? '大模型生成'
                   : analysis.fallback
@@ -232,14 +232,19 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setAnalysisRefresh((key) => key + 1)}
-            disabled={analysisLoading}
-            className="btn-ghost px-3 py-1.5 text-xs"
-          >
-            {analysisLoading ? '分析中…' : '重新分析'}
-          </button>
+          <div className="flex items-center gap-3">
+            <Link href="/settings" className="text-xs text-muted transition-colors hover:text-brand">
+              模型设置
+            </Link>
+            <button
+              type="button"
+              onClick={() => setAnalysisRefresh((key) => key + 1)}
+              disabled={analysisLoading}
+              className="btn-ghost px-3 py-1.5 text-xs"
+            >
+              {analysisLoading ? '分析中…' : '重新分析'}
+            </button>
+          </div>
         </div>
 
         {analysisError ? (
@@ -254,24 +259,18 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
             </button>
           </div>
         ) : !analysis ? (
-          <p className="mt-4 rounded-xl bg-paper px-3.5 py-6 text-center text-sm text-muted">
+          <p className="mt-4 rounded-xl bg-subtle px-3.5 py-6 text-center text-sm text-muted">
             AI 正在读你这个月的账单，稍等一下…
           </p>
         ) : (
           <div className={`mt-4 space-y-4 ${analysisLoading ? 'opacity-60' : ''}`}>
             {analysis.fallback && (
-              <p className="rounded-xl bg-paper px-3.5 py-2.5 text-xs text-muted">
+              <p className="rounded-xl bg-subtle px-3.5 py-2.5 text-xs text-muted">
                 AI 服务暂时不可用（{analysisReasonText[analysis.reason ?? ''] ?? '未知原因'}），已自动使用本地规则完成分析，结论仍然可用。
               </p>
             )}
-            {!analysis.fallback && analysis.source === 'rules' && (
-              <p className="rounded-xl bg-paper px-3.5 py-2.5 text-xs text-muted">
-                当前为本地规则分析模式（尚未配置大模型 Key 或 LLM_MOCK=1）；接入 DeepSeek 后会由大模型生成更自然的解读。
-              </p>
-            )}
-
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-              <div className="shrink-0 rounded-2xl bg-paper px-4 py-3 text-center sm:w-36">
+              <div className="shrink-0 rounded-2xl bg-subtle px-4 py-3 text-center sm:w-36">
                 <p className="text-[11px] text-muted">财务健康度</p>
                 <p className={`num mt-0.5 text-3xl font-medium ${analysis.facts.empty ? 'text-muted' : scoreColor}`}>
                   {analysis.facts.empty ? '—' : analysisScore}
@@ -286,7 +285,7 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
 
             <div className="grid gap-3 sm:grid-cols-2">
               {analysis.analysis.insights.map((insight, index) => (
-                <div key={`${insight.label}-${index}`} className="rounded-xl bg-paper px-3.5 py-3">
+                <div key={`${insight.label}-${index}`} className="rounded-xl bg-subtle px-3.5 py-3">
                   <div className="flex items-center gap-2">
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
@@ -354,7 +353,7 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
             </Link>
           </div>
           {categoryBudgets.length === 0 ? (
-            <p className="rounded-xl bg-paper px-3.5 py-3 text-xs text-muted">还没有分类预算，可以在下面添加。</p>
+            <p className="rounded-xl bg-subtle px-3.5 py-3 text-xs text-muted">还没有分类预算，可以在下面添加。</p>
           ) : (
             <ul className="space-y-3">
               {categoryBudgets.map((item) => {
@@ -365,7 +364,7 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
                       ? { bar: 'bg-amber', text: 'text-amber' }
                       : { bar: 'bg-brand', text: 'text-brand' };
                 return (
-                  <li key={item.id} className="rounded-xl bg-paper px-3.5 py-3">
+                  <li key={item.id} className="rounded-xl bg-subtle px-3.5 py-3">
                     <div className="flex items-center justify-between gap-2 text-sm">
                       <span className="font-medium">{item.categoryName}</span>
                       <span className="num text-xs text-muted">
@@ -436,7 +435,7 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
           {loading && !stats ? (
             <p className="py-10 text-center text-sm text-muted">正在算账…</p>
           ) : byCategory.length === 0 ? (
-            <p className="rounded-xl bg-paper px-3.5 py-8 text-center text-sm text-muted">这个月还没有支出记录</p>
+            <p className="rounded-xl bg-subtle px-3.5 py-8 text-center text-sm text-muted">这个月还没有支出记录</p>
           ) : (
             <ul className="space-y-4">
               {byCategory.map((item) => (
@@ -465,7 +464,7 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
           {loading && !stats ? (
             <p className="py-10 text-center text-sm text-muted">正在算账…</p>
           ) : maxDaily === 0 ? (
-            <p className="rounded-xl bg-paper px-3.5 py-8 text-center text-sm text-muted">这个月还没有支出记录</p>
+            <p className="rounded-xl bg-subtle px-3.5 py-8 text-center text-sm text-muted">这个月还没有支出记录</p>
           ) : (
             <>
               <div className="flex h-40 items-end gap-[3px]" role="img" aria-label={`${month} 每日支出趋势图`}>

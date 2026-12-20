@@ -57,7 +57,7 @@ export default function AuthForm() {
         </div>
 
         <div className="card p-6 sm:p-7">
-          <div className="mb-5 grid grid-cols-2 gap-1 rounded-pill bg-paper p-1 text-sm">
+          <div className="mb-5 grid grid-cols-2 gap-1 rounded-pill bg-subtle p-1 text-sm">
             <button
               type="button"
               onClick={() => switchMode('login')}
@@ -139,7 +139,7 @@ export default function AuthForm() {
           </form>
 
           {mode === 'login' && (
-            <div className="mt-5 flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-xs text-muted">
+            <div className="mt-5 flex items-center justify-between gap-3 rounded-xl bg-subtle px-3.5 py-3 text-xs text-muted">
               <div>
                 <p className="font-medium text-ink">演示账号</p>
                 <p className="mt-0.5">demo@qingji.app · Demo12345</p>
