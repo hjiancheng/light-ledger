@@ -11,6 +11,7 @@ export interface ApiResult {
   status: number;
   json: Record<string, any> | null;
   text: string;
+  bytes: Uint8Array;
   setCookie: string | null;
   headers: Headers;
 }
@@ -38,7 +39,9 @@ export async function api(
     body: method === 'GET' ? undefined : body,
   });
   const response = await handleApiRequest(request);
-  const text = await response.text();
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // 注意：TextDecoder 默认会剥离 UTF-8 BOM，与 fetch 的 res.text() 行为一致；需要检查 BOM 请用 bytes
+  const text = new TextDecoder('utf-8').decode(bytes);
   let json: Record<string, any> | null = null;
   if (text) {
     try {
@@ -51,6 +54,7 @@ export async function api(
     status: response.status,
     json,
     text,
+    bytes,
     setCookie: response.headers.get('set-cookie'),
     headers: response.headers,
   };

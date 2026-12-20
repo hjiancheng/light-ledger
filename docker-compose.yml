@@ -1,7 +1,7 @@
 services:
   app:
     build: .
-    image: light-ledger:latest
+    image: light-ledger:${IMAGE_TAG:-latest}
     container_name: light-ledger
     restart: unless-stopped
     env_file:

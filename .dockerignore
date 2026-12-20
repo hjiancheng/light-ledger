@@ -5,6 +5,12 @@ data
 .git
 .gitignore
 docs/evidence
+tests
+.github
+docs
+coverage
+*.md
+*.tsbuildinfo
 Dockerfile
 docker-compose.yml
 README.md

@@ -115,8 +115,11 @@ describe('CSV 导出接口（FR-6）', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/csv');
     expect(res.headers.get('content-disposition')).toBe('attachment; filename="light-ledger-2026-12.csv"');
-    expect(res.text.charCodeAt(0)).toBe(0xfeff);
-    const body = res.text.slice(1);
+    // 真实响应字节以 UTF-8 BOM（EF BB BF）开头
+    expect(Array.from(res.bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    const bodyWithBom = new TextDecoder('utf-8', { ignoreBOM: true }).decode(res.bytes);
+    expect(bodyWithBom.charCodeAt(0)).toBe(0xfeff);
+    const body = res.text;
     const lines = body.split('\r\n').filter(Boolean);
     expect(lines[0]).toBe('日期,类型,分类,金额(元),备注');
     expect(lines).toHaveLength(5); // 表头 + 4 条

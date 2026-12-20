@@ -7,7 +7,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # PR 的新提交可以取消旧运行；main 上的运行不取消，避免部署中途被打断
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -45,3 +46,61 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  deploy:
+    name: Deploy to server (SSH)
+    needs: quality
+    # 仅当 main 分支的 push 且上面的 quality 全部通过时才部署；PR 不部署
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check required secrets
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -u
+          missing=0
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::缺少 GitHub Secret：${name}（仓库 Settings → Secrets and variables → Actions → New repository secret）"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Deploy over SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          APP_PORT: ${{ secrets.APP_PORT }}
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          SSH_PORT="${SSH_PORT:-22}"
+          APP_DIR="${APP_DIR:-/opt/light-ledger}"
+          APP_PORT="${APP_PORT:-3000}"
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          echo "部署提交 $GIT_SHA 到 $SSH_USER@$SSH_HOST:$APP_DIR（端口 $APP_PORT）"
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            "$SSH_USER@$SSH_HOST" \
+            "APP_DIR='$APP_DIR' APP_PORT='$APP_PORT' bash -s -- '$GIT_SHA'" \
+            < scripts/server/deploy.sh

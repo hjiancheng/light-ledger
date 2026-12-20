@@ -1,0 +1,80 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '回滚目标：previous（上一版本）或 40 位提交 SHA（对应镜像 light-ledger:<SHA>）'
+        required: false
+        default: 'previous'
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: Rollback production (SSH)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate input
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TARGET="${INPUT_TAG:-previous}"
+          if ! echo "$TARGET" | grep -Eq '^(previous|[0-9a-f]{40}|light-ledger:[0-9a-f]{40})$'; then
+            echo "::error::非法 tag：$TARGET（只允许 previous、40 位小写提交 SHA 或 light-ledger:<SHA>）"
+            exit 1
+          fi
+          echo "回滚目标：$TARGET"
+
+      - name: Check required secrets
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -u
+          missing=0
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::缺少 GitHub Secret：${name}"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Rollback over SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          APP_PORT: ${{ secrets.APP_PORT }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          SSH_PORT="${SSH_PORT:-22}"
+          APP_DIR="${APP_DIR:-/opt/light-ledger}"
+          APP_PORT="${APP_PORT:-3000}"
+          TARGET="${INPUT_TAG:-previous}"
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            "$SSH_USER@$SSH_HOST" \
+            "APP_DIR='$APP_DIR' APP_PORT='$APP_PORT' bash -s -- '$TARGET'" \
+            < scripts/server/rollback.sh

@@ -6,10 +6,17 @@ import { logger } from '../logger';
 import { authRoutes } from './auth-routes';
 import { budgetRoutes } from './budget-routes';
 import { categoryRoutes } from './category-routes';
+import { statsRoutes } from './stats-routes';
 import { transactionRoutes } from './transaction-routes';
 import type { Ctx, RouteDef } from './types';
 
-const routeDefs: RouteDef[] = [...authRoutes, ...categoryRoutes, ...transactionRoutes, ...budgetRoutes];
+const routeDefs: RouteDef[] = [
+  ...authRoutes,
+  ...categoryRoutes,
+  ...transactionRoutes,
+  ...budgetRoutes,
+  ...statsRoutes,
+];
 
 interface CompiledRoute extends RouteDef {
   regex: RegExp;
