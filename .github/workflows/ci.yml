@@ -58,26 +58,28 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Check required secrets
+      - name: Check deploy secrets
+        id: guard
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           set -u
-          missing=0
-          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::缺少 GitHub Secret：${name}（仓库 Settings → Secrets and variables → Actions → New repository secret）"
-              missing=1
-            fi
-          done
-          exit "$missing"
+          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ] && [ -n "$SSH_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "部署 Secrets 已配置，将自动部署到服务器。"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::未配置部署 Secrets（SSH_HOST / SSH_USER / SSH_PRIVATE_KEY），本次跳过自动部署；quality 已通过，配置 Secrets 后的下一次 main 推送会自动部署。"
+          fi
+
+      - name: Checkout
+        if: steps.guard.outputs.enabled == 'true'
+        uses: actions/checkout@v4
 
       - name: Deploy over SSH
+        if: steps.guard.outputs.enabled == 'true'
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}

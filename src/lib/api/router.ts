@@ -8,6 +8,7 @@ import { authRoutes } from './auth-routes';
 import { budgetRoutes } from './budget-routes';
 import { categoryRoutes } from './category-routes';
 import { statsRoutes } from './stats-routes';
+import { systemRoutes } from './system-routes';
 import { transactionRoutes } from './transaction-routes';
 import type { Ctx, RouteDef } from './types';
 
@@ -18,6 +19,7 @@ const routeDefs: RouteDef[] = [
   ...budgetRoutes,
   ...statsRoutes,
   ...aiRoutes,
+  ...systemRoutes,
 ];
 
 interface CompiledRoute extends RouteDef {

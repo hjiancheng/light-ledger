@@ -20,10 +20,27 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
+      - name: Check deploy secrets
+        id: guard
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -u
+          if [ -n "$SSH_HOST" ] && [ -n "$SSH_USER" ] && [ -n "$SSH_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::缺少部署 Secrets（SSH_HOST / SSH_USER / SSH_PRIVATE_KEY），无法执行回滚。请先在仓库 Settings → Secrets and variables → Actions 配置。"
+            exit 1
+          fi
+
       - name: Checkout
+        if: steps.guard.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Validate input
+        if: steps.guard.outputs.enabled == 'true'
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
@@ -35,23 +52,8 @@ jobs:
           fi
           echo "回滚目标：$TARGET"
 
-      - name: Check required secrets
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -u
-          missing=0
-          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::缺少 GitHub Secret：${name}"
-              missing=1
-            fi
-          done
-          exit "$missing"
-
       - name: Rollback over SSH
+        if: steps.guard.outputs.enabled == 'true'
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
