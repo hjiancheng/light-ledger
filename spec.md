@@ -169,6 +169,24 @@
 - 生效优先级：用户自己的 Key（`mock:false`、使用保存的 `baseUrl/model`）> 服务器环境变量（`LLM_MOCK=0` 且有 `LLM_API_KEY`）> 本地规则模式；AI 快记与 AI 账单分析均按此顺序取配置，且按用户隔离、共享原有 AI 限流。
 - 统计页 AI 分析卡片头部的「模型设置」链接进入设置页；界面上不再显示长段规则模式说明，仅在徽标处标注来源（大模型生成 / 本地规则分析 / 本地规则兜底）。
 
+### FR-12 大模型调用开关（扩展）
+
+- 已保存 API Key 的用户可在「设置」页随时暂停 / 开启大模型调用：`PATCH /api/ai/settings`，请求体 `{ "enabled": boolean }`（未配置用户 400；未登录 401；参数非法 400）。
+- 暂停语义：保留已保存的 Key（`configured:true, enabled:false, mode:"paused"`，继续显示脱敏末 4 位），但 `getEffectiveLlmConfig` 强制返回 `mock:true`，AI 快记与 AI 账单分析一律使用本地规则、**不请求任何外部模型**（也不回退服务器默认 Key）；暂停期间「测试连接」返回 400。
+- 恢复语义：`PATCH { enabled: true }` 恢复使用用户自己的 Key；再次 `PUT /api/ai/settings` 保存设置时自动重新开启（`enabled=1`）。
+- 设置页首屏由服务端注入 `getPublicAiSettings` 初值（不再先显示加载占位）；界面展示状态徽标、「大模型调用开关」按钮（开启中显示「暂停大模型调用」，暂停时显示「开启大模型调用」）与说明。
+- 「测试连接」每用户 10 分钟最多 5 次，超出返回 `429 AI_TEST_RATE_LIMITED`（单实例内存滑动窗口，重置与隔离行为见测试）。
+
+### FR-13 安全、数据与可观测性加固（扩展）
+
+- **稳定分类映射**：`categories.system_key` 保存默认分类稳定标识（food / transport / shopping / study / entertainment / other / living / parttime / scholarship），AI 规则优先按 `system_key` 命中再按名称回退；默认分类被重命名后仍正确归类；被删除时建议补建原默认名称。唯一索引 `(user_id, type, system_key) WHERE system_key IS NOT NULL`。
+- **迁移版本化**：`schema_migrations(name, applied_at)` 记录已应用迁移；`runSqlMigrations` 只执行未记录的 `migrations/*.sql`；SQLite 加列由 `applySchemaUpgrades` 在 `openDb()` 幂等完成（兼容旧库并回填 `system_key`、`enabled=1`）。
+- **CSRF / HSTS**：所有写方法校验 `Origin`（缺失时回退 `Sec-Fetch-Site`），跨站返回 `403 CSRF_ORIGIN_MISMATCH`；响应头增加 `Strict-Transport-Security: max-age=31536000; includeSubDomains`。
+- **自定义服务商白名单**：`custom` 类型除 https 校验外，主机名必须命中 `AI_CUSTOM_API_HOSTS`（逗号分隔）；非生产环境允许 `localhost` / `127.0.0.1`；预设服务商不受影响。
+- **数据运维**：`npm run backup` 用 `VACUUM INTO` 生成一致性快照并 `PRAGMA integrity_check` 校验、按份数清理；`npm run restore` 校验后覆盖目标并清理 `-wal/-shm`（恢复前停应用）；Docker Compose 挂载 `./backups:/app/backups`。
+- **告警**：`uptime.yml` 探活失败时，若配置 `ALERT_WEBHOOK_URL`（Secret）与 `ALERT_WEBHOOK_TYPE`（Variable：`wecom` 默认 / `feishu` / `dingtalk` / `generic`），发送包含 `/health` 地址与运行链接的文本通知；未配置时 warning 跳过。
+- **E2E 与响应式回归**：Playwright 在独立端口 3100 / 独立库 `data/e2e.sqlite` 跑 3 条功能冒烟（白底主题与旧提示移除 + Tab 焦点、AI 快记建议分类并保存、设置页保存→暂停→开启→清除）与 1 条 375/768/1280 三宽度无横向滚动截图回归（输出到 `docs/evidence/responsive/`）；CI 新增 `e2e` job 且 `deploy` 需 `[quality, e2e]` 全部通过。
+
 ---
 
 ## 5. 数据模型
@@ -331,6 +349,9 @@ users 1 ──< ai_calls
 | AC-11 | `POST /api/ai/analyze` 返回 0–100 评分、洞察与建议且只含本人当月数据；未配置 Key 时 `source:"rules"`；模型超时/500/非法输出时回退规则并标 `fallback:true`；响应与事实不泄露备注原文与 Key。 |
 | AC-12 | 可新增自定义支出 / 收入分类并在「记一笔」中使用，重名返回 409；`POST /api/ai/parse` 对「健身房 30」在无对应分类时返回 `suggestedCategory:{name:"运动健身",type:"expense"}` 且不落库，创建后再次解析直接命中；真实模型建议名非法 / 过长 / 「其他」时忽略，已存在时直接选用；建议创建的分类仅属于当前用户。 |
 | AC-13 | 设置页可保存自己的 API Key（预设服务商用白名单地址；自定义 Base URL 正式环境仅 https）；GET/PUT/DELETE 响应与页面只回显末 4 位，数据库仅存 AES-256-GCM 密文，明文 Key 不出现在响应与日志；保存后 AI 快记与账单分析优先使用该用户 Key（覆盖全局 `LLM_MOCK=1`），其他用户仍走默认模式；「测试连接」与「清除我的 Key」可用。 |
+| AC-14 | 已配置用户可 `PATCH /api/ai/settings {enabled:false}` 暂停大模型调用：返回 `enabled:false, mode:"paused"` 且保留脱敏 Key；暂停后 AI 快记与账单分析均为本地规则、不调用上游、测试连接 400；`{enabled:true}` 或再次保存后恢复调用；未配置用户切换返回 400；测试连接第 6 次/10 分钟返回 429。 |
+| AC-15 | 重命名默认分类「餐饮→吃饭」后 `POST /api/ai/parse`「午饭 15」命中改名后的分类；删除后落到「其他」并建议补建「餐饮」；旧库经 `openDb()` 自动补列并回填 `system_key`、`enabled=1`；`migrate` 重复执行跳过已记录迁移；备份可恢复且完整性校验通过。 |
+| AC-16 | 跨站 `Origin` 或 `Sec-Fetch-Site: cross-site` 的写请求返回 403 `CSRF_ORIGIN_MISMATCH`，同源 / 无 Origin 客户端正常；`AI_CUSTOM_API_HOSTS` 未命中时自定义服务商 400；E2E 3 条功能冒烟 + 三宽度截图回归通过，设置页 SSR 首屏不出现「设置加载中」。 |
 
 ---
 
@@ -407,3 +428,4 @@ users 1 ──< ai_calls
 | v1.1 | 2026-12-20 | 扩展 FR-9 AI 自动账单分析、API 与 AC-11（提交 f10e6f9） |
 | v1.2 | 2026-12-20 | 扩展 FR-10 自定义分类与 AI 分类建议、AC-12 |
 | v1.3 | 2026-12-20 | 扩展 FR-11 用户自带大模型 API Key（BYOK）、AC-13；界面改为白底简约；移除统计页规则模式提示 |
+| v1.4 | 2026-12-20 | 扩展 FR-12 大模型调用开关、FR-13 安全 / 迁移 / 备份 / 告警 / E2E 加固与 AC-14~AC-16（提交 1d7b429） |

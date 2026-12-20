@@ -116,6 +116,13 @@ cat ~/.ssh/light_ledger_deploy
 
 > 以后如接入大模型：`LLM_API_KEY` 只写在服务器 `/opt/light-ledger/.env`（并把 `LLM_MOCK=0`），不要放进 GitHub Secrets 以外的任何仓库文件。
 
+> 可选环境变量（写入 `/opt/light-ledger/.env` 后 `docker compose up -d` 生效）：
+> - `AI_CUSTOM_API_HOSTS=api.example.com`：允许「自定义（OpenAI 兼容）」服务域名；不配置则正式环境仅可使用预设服务商（DeepSeek / 通义千问 / 智谱 GLM / Kimi）。
+> - `BACKUP_DIR=/app/backups`、`BACKUP_KEEP=7`：备份目录与保留份数（compose 已将宿主机 `./backups` 挂载到 `/app/backups`）。
+> - 用户也可登录后在「设置」页填写自己的大模型 Key（加密入库、仅显示末 4 位），并随时暂停 / 开启大模型调用。
+>
+> 上线后建议：配置 `HEALTH_URL` 与可选的 `ALERT_WEBHOOK_URL` / `ALERT_WEBHOOK_TYPE`（探活失败告警），并在服务器 crontab 添加每日备份（命令见 [ops.md](./ops.md) 第 5 节）。
+
 ## 5. 触发首次部署
 
 本机在 `qingji/` 提交并 push 到 `main`（或直接在 GitHub 上重新运行 CI）：

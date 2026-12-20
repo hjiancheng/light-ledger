@@ -2,13 +2,14 @@
 
 > 对应《实训报告模板》第七章、第八章与 7 张必放截图。
 > 截图统一放在本目录（`docs/evidence/`），文件名固定如下；**以下均为真实截图，不得用示意图或 P 图替代**。
+> 说明：`responsive/` 子目录另存有 Playwright 真实浏览器在 375 / 768 / 1280 三个宽度下的白底主题页面截图（`login/transactions/add/stats/categories/settings` × 3 共 18 张），可用于报告移动端适配说明；它不替代下列 7 张必需截图。
 
 ## 1. 截图清单
 
 | 图号 | 文件名 | 内容要求 | 状态 |
 |---|---|---|---|
 | 图 4-1 | `fig4-1-git-log.png` | Git 提交历史（小步提交、先测后改）：`git log --oneline --graph` 或 GitHub Commits 页面，能看到 `test: ... (red)` → `feat: ...` 交替 | ☐ 待截 |
-| 图 5-1 | `fig5-1-tests-pass.png` | 本地 `npm test` 全部通过：能看到命令、`Test Files 11 passed`、`Tests 65 passed` | ☐ 待截 |
+| 图 5-1 | `fig5-1-tests-pass.png` | 本地 `npm test` 全部通过：能看到命令、`Test Files 19 passed`、`Tests 118 passed`（当前实际输出；截图时以当时真实输出为准） | ☐ 待截 |
 | 图 6-1 | `fig6-1-home.png` | 线上系统首页（含浏览器地址栏公网 URL `http://<IP>:3000/...`）与页面实际内容 | ☐ 待线上部署后截 |
 | 图 6-2 | `fig6-2-health.png` | 线上 `/health` 返回 `{"status":"ok","db":"ok"}`（浏览器或 curl 均可） | ☐ 待线上部署后截 |
 | 图 7-1 | `fig7-1-ci-success.png` | GitHub Actions 成功运行：工作流名、`quality` 全部绿色步骤、`deploy` 步骤均通过 | ☐ 待首次部署后截 |

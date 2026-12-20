@@ -10,7 +10,7 @@
 
 ## 状态
 
-🚧 功能与测试已完成；上线链路已就绪，待租服务器并配置 GitHub Secrets 后完成首次公网部署与证据截图。
+🚧 功能、测试与工程加固已完成（19 个测试文件 118 项 + Playwright E2E 4 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
 
 ## 核心功能（3 核心 + 1 亮点）
 
@@ -21,8 +21,9 @@
 5. **账号与安全**：注册 / 登录 / 登出、scrypt 密码哈希、HttpOnly 会话 Cookie、登录限流、严格用户数据隔离（越权统一 404）。
 6. **AI 自动账单分析**：统计页自动生成月度「财务健康度」评分、收支/预算/环比/支出大头等洞察与可执行建议；`POST /api/ai/analyze` 只发送聚合指标（不含备注原文），DeepSeek 超时/失败/输出非法时自动回退本地规则分析并在界面标注「本地规则兜底」。
 7. **自定义分类与 AI 分类建议**：分类管理页 `/categories` 支持新增 / 重命名 / 删除支出与收入分类；「记一笔」页可内联「＋ 新建分类」并自动选中；AI 快记遇到现有分类不贴切（如「健身房 30」）时建议新建「运动健身」，用户点「添加并使用」才创建——**建议只是草稿，不会自动写入分类表或交易表**。
-8. **自带大模型 Key（BYOK）**：设置页 `/settings` 可填写自己的 API Key，支持 DeepSeek / 通义千问 / 智谱 GLM / Kimi / 自定义 OpenAI 兼容服务；Key 以 AES-256-GCM 加密保存在服务端，接口与页面只回显末 4 位；保存后 AI 快记与 AI 账单分析优先使用用户自己的模型，并支持「测试连接」与「清除我的 Key」。
-9. **界面风格**：纯白底简约风（页面 / 侧栏 / 顶栏 `#FFFFFF`），卡片细边框 + 轻阴影，卡片内分区用浅灰 `#F7F6F3` 区分层次；墨绿主色与珊瑚橙支出强调保持不变。
+8. **自带大模型 Key（BYOK）与调用开关**：设置页 `/settings` 可填写自己的 API Key，支持 DeepSeek / 通义千问 / 智谱 GLM / Kimi / 自定义 OpenAI 兼容服务；Key 以 AES-256-GCM 加密保存在服务端，接口与页面只回显末 4 位；保存后 AI 快记与 AI 账单分析优先使用用户自己的模型。**可随时「暂停 / 开启大模型调用」**：暂停后保留 Key 但不请求任何外部模型、AI 统一走本地规则；也支持「测试连接」（每用户 10 分钟最多 5 次）与「清除我的 Key」。自定义 Base URL 在正式环境仅允许 https 且域名需在服务端 `AI_CUSTOM_API_HOSTS` 白名单中。
+9. **界面风格**：纯白底简约风（页面 / 侧栏 / 顶栏 `#FFFFFF`），卡片细边框 + 轻阴影，卡片内分区用浅灰 `#F7F6F3` 区分层次；墨绿主色与珊瑚橙支出强调保持不变；已用 Playwright 在 375 / 768 / 1280 三个宽度回归并留档截图（`docs/evidence/responsive/`）。
+10. **工程与运维**：版本化迁移（`schema_migrations` + 幂等旧库升级）、SQLite 一致性备份 / 恢复脚本（`VACUUM INTO` + `integrity_check`）、探活失败 Webhook 告警（企业微信 / 飞书 / 钉钉 / 通用）、写请求 CSRF Origin 校验与 HSTS、Playwright E2E 冒烟（登录、AI 快记建议分类、设置页开关、三宽度响应式）。
 
 ## 技术栈（实际安装版本）
 
@@ -30,10 +31,10 @@
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
-| 测试 | Vitest 3：17 个测试文件、104 个用例（单元 + 接口） |
+| 测试 | Vitest 3：19 个测试文件、118 个用例（单元 + 接口）+ Playwright E2E 4 条（3 条功能冒烟 + 1 条 375/768/1280 响应式截图回归） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
-| CI/CD | GitHub Actions：`ci.yml`（lint/typecheck/test/build + main 自动 SSH 部署）、`rollback.yml`（手动回滚）、`uptime.yml`（定时探活） |
+| CI/CD | GitHub Actions：`ci.yml`（quality：lint/typecheck/test/build → e2e：Playwright → main 自动 SSH 部署，任一失败阻止部署）、`rollback.yml`（手动回滚）、`uptime.yml`（每 15 分钟探活，失败可发 Webhook 告警） |
 | AI | DeepSeek `deepseek-chat`（OpenAI 兼容接口 `LLM_BASE_URL/chat/completions`），支持本地规则桩 |
 
 ## 本地启动
@@ -53,8 +54,18 @@ npm run dev                 # http://localhost:3000
 ```bash
 npm run lint
 npm run typecheck
-npm test                    # vitest run
+npm test                    # vitest run（单元 + 接口）
 npm run build
+npm run test:e2e            # 先 build 再跑 Playwright（独立端口 3100 + data/e2e.sqlite）
+# 本机无 Playwright Chromium 时可复用已安装浏览器：PW_CHANNEL=chrome npm run test:e2e（或 msedge）
+```
+
+数据备份与恢复（详见 [docs/ops.md](./docs/ops.md)）：
+
+```bash
+npm run backup              # VACUUM INTO 到 ./backups（默认保留最近 7 份，可用 BACKUP_DIR / BACKUP_KEEP 覆盖）
+npm run restore -- ./backups/light-ledger-YYYYMMDD-HHMMSS.sqlite   # 先停止应用再恢复，自动清理 -wal/-shm
+npm run migrate             # schema_migrations 记录版本，重复执行只跳过已应用迁移
 ```
 
 ## 环境变量（详见 `.env.example`）
@@ -70,6 +81,8 @@ npm run build
 | `LLM_BASE_URL` / `LLM_MODEL` | 默认 `https://api.deepseek.com` / `deepseek-chat` |
 | `LLM_TIMEOUT_MS` | 单次上游超时（默认 8000） |
 | `AI_RATE_LIMIT_PER_HOUR` | 每用户每小时 AI 解析上限（默认 20） |
+| `AI_CUSTOM_API_HOSTS` | 「自定义 OpenAI 兼容服务」允许的域名白名单（逗号分隔，如 `api.example.com`）；不配置时正式环境只能使用预设服务商；本地调试允许 `localhost` / `127.0.0.1` |
+| `BACKUP_DIR` / `BACKUP_KEEP` | `npm run backup` 的备份目录（默认 `./backups`，容器内 `/app/backups`）与保留份数（默认 7） |
 
 ## 目录结构
 
@@ -81,10 +94,10 @@ qingji/
 │  ├─ lib/              # db、auth、money、budget、csv、llm、analysis、http、logger、api 路由与客户封装
 │  ├─ instrumentation.ts# 启动时确保数据库表存在
 │  └─ middleware 无（鉴权在服务端页面与 API 路由内完成）
-├─ migrations/          # 001_init.sql（与 src/lib/schema.ts 一致）
-├─ scripts/             # migrate.ts / seed.ts / package.sh / server/*.sh
-├─ tests/               # tests/unit 与 tests/integration
-├─ docs/                # deploy.md / ci-cd.md / ops.md / test-report.md / manual-acceptance.md / evidence/
+├─ migrations/          # 001_init.sql / 002_user_ai_settings.sql / 003_category_system_key_and_ai_toggle.sql（schema_migrations 记录版本）
+├─ scripts/             # migrate.ts / seed.ts / backup.ts / restore.ts / e2e-reset.mjs / package.sh / server/*.sh
+├─ tests/               # tests/unit、tests/integration 与 tests/e2e（Playwright）
+├─ docs/                # deploy.md / ci-cd.md / ops.md / test-report.md / manual-acceptance.md / evidence/（含 responsive/ 三宽度截图）
 └─ .github/workflows/   # ci.yml / rollback.yml / uptime.yml
 ```
 
@@ -110,7 +123,7 @@ Next.js 16 App Router (单进程，端口 3000)
 - 自动部署：push 到 `main` → `quality` 通过 → `deploy` 在服务器构建 `light-ledger:<sha>` 镜像并切换容器 → 轮询 `/health`（失败自动回滚 `previous_tag`）。
 - 手动回滚：Actions → `Rollback` → Run workflow（`previous` 或 40 位提交 SHA）。
 - 未配置 Secrets 时：`deploy` 任务只给出 warning 并跳过，`quality` 仍照常执行，不会误报失败。
-- 分支保护：`main` 需 PR + 必需检查 `Lint, typecheck, test, build`；失败状态无法合并，因此不会触发部署。
+- 分支保护：`main` 需 PR + 必需检查 `Lint, typecheck, test, build` 与 `E2E smoke (Playwright)`；失败状态无法合并，因此不会触发部署。
 - 运维与故障恢复：[docs/ops.md](./docs/ops.md)。
 
 ## API 速览
@@ -126,7 +139,7 @@ Next.js 16 App Router (单进程，端口 3000)
 | 统计 / 导出 | `GET /api/stats?month=YYYY-MM`、`GET /api/export/transactions` |
 | AI 快记 | `POST /api/ai/parse` |
 | AI 账单分析 | `POST /api/ai/analyze`（body: `{ month }` → 健康度评分、洞察、建议；含规则兜底） |
-| AI 设置（用户自带 Key） | `GET/PUT/DELETE /api/ai/settings`、`POST /api/ai/settings/test`（Key 仅存 AES-256-GCM 密文，回显脱敏末 4 位；未配置时回退服务器默认 / 本地规则） |
+| AI 设置（用户自带 Key） | `GET/PUT/PATCH/DELETE /api/ai/settings`、`POST /api/ai/settings/test`（`PATCH { enabled }` 开启/暂停大模型调用；Key 仅存 AES-256-GCM 密文，回显脱敏末 4 位；未配置时回退服务器默认 / 本地规则；自定义 Base URL 需域名白名单） |
 | 系统 | `GET /health`、`GET /api/status` |
 
 完整契约、数据模型与验收标准见 [spec.md](./spec.md)。
@@ -138,7 +151,7 @@ Next.js 16 App Router (单进程，端口 3000)
 - [PLAN.md](./PLAN.md)：阶段计划与进度
 - [docs/deploy.md](./docs/deploy.md)：服务器购买 / 初始化 / Secrets / 首次部署手册
 - [docs/ci-cd.md](./docs/ci-cd.md)：流水线、分支保护、回滚与监控
-- [docs/ops.md](./docs/ops.md)：日志、监控、故障演练与恢复操作
+- [docs/ops.md](./docs/ops.md)：日志、监控告警、迁移、备份恢复演练、故障演练与密钥轮换
 - [docs/test-report.md](./docs/test-report.md)：测试清单与本地真实运行摘要
 - [docs/manual-acceptance.md](./docs/manual-acceptance.md)：手工验收清单
 - [docs/evidence/records.md](./docs/evidence/records.md)：CI/CD 证据与 7 张截图归档清单
@@ -150,4 +163,14 @@ Next.js 16 App Router (单进程，端口 3000)
 - 用户自带的 API Key 经 AES-256-GCM（密钥由 `SESSION_SECRET` 派生、域隔离）加密后存入 `user_ai_settings` 表；接口与页面只返回 `••••••••` + 末 4 位，日志和错误不打印 Key；自定义 Base URL 正式环境仅允许 `https://`。
 - 前端不读取服务端环境变量；`NEXT_PUBLIC_*` 未使用。AI Key 只在服务端调用 DeepSeek 时使用，日志与响应不打印 Key 与用户输入原文。
 - 生产构建自动加 CSP、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`，关闭 `x-powered-by`。
-- 登录失败 5 次/分钟限流；AI 解析 20 次/小时/用户限流；请求体 100KB 上限；所有 SQL 参数化；CSV 备注/分类防公式注入。
+- 写请求（POST/PUT/PATCH/DELETE）做 CSRF Origin / Fetch Metadata 校验（跨站返回 403 `CSRF_ORIGIN_MISMATCH`）；HSTS 与基础安全头已配置。
+- 登录失败 5 次/分钟限流；AI 解析 20 次/小时/用户限流；测试连接每用户 10 分钟最多 5 次；请求体 100KB 上限；所有 SQL 参数化；CSV 备注/分类防公式注入。
+- 自定义服务地址除 https 外还需命中 `AI_CUSTOM_API_HOSTS` 白名单（默认关闭自定义服务，预设服务商不受影响）。
+
+## 已知限制与范围说明
+
+- **进程内限流**：登录限流与「测试连接」限流为单实例内存滑动窗口，重启清零、多实例不共享；当前单容器部署适用，多实例需换 Redis 等共享存储。
+- **暂未包含**：密码找回、邮箱验证、多因素认证；如需要可作为后续迭代。
+- **单实例 SQLite**：WAL 模式 + 单容器 + 持久卷；备份通过 `npm run backup` 定时执行（服务器 cron 示例见 `docs/ops.md`），恢复需先停应用。
+- **用户 Key 加密密钥**：由 `SESSION_SECRET` 派生；轮换 `SESSION_SECRET` 后已保存的用户 Key 会解密失败并按未配置回退，需要用户重新填写（详见 `docs/ops.md` 密钥轮换）。
+- **Lighthouse**：本次已做键盘 Tab 焦点可见性自动化检查与三宽度无横向滚动回归；Lighthouse 报告未纳入仓库，可上线后按 `docs/ops.md` 手工复测。

@@ -24,6 +24,8 @@
 
 | 12 | 2026-12-20 | 白底简约风 + 移除规则提示 + 用户自接入大模型 Key | 用户需求：「前端页面的风格调成白色底的，这样看上去会比较简约」；去掉统计页「当前为本地规则分析模式（尚未配置大模型 Key 或 LLM_MOCK=1）；接入 DeepSeek 后会由大模型生成更自然的解读。」；「加一个让用户可以接入大模型 api key 的入口」 | **采纳**：① 主题改为纯白页面（`paper=#FFFFFF`）+ 卡片内分区浅灰 `subtle=#F7F6F3`，侧栏/顶栏/登录页全白、细边框与更轻阴影，保留墨绿主色与珊瑚橙强调；② 删除统计页上述提示，AI 分析卡片头部增加「模型设置」链接；③ 新增 `/settings` 设置页（服务商预设 DeepSeek / 通义千问 / 智谱 GLM / Kimi / 自定义）+ `GET/PUT/DELETE /api/ai/settings`、`POST /api/ai/settings/test`；Key 用 AES-256-GCM（密钥由 SESSION_SECRET 派生）加密存 `user_ai_settings`，接口只返回 `••••••••` + 末 4 位；`getEffectiveLlmConfig` 让用户 Key 优先于全局 `LLM_MOCK=1`，AI 快记与账单分析均已接入；自定义 Base URL 正式环境仅允许 https，模型名与 Key 格式校验 | 先提交失败测试（unit 4 + integration 9），实现后 13 项新增测试全部通过；全量 17 文件 104 项测试通过，lint / typecheck / build 通过；本地生产模式实测：`/settings` 200，统计页不再含旧提示且含「模型设置」，保存 Key 后返回 `mode:"user", maskedKey:"••••••••5678"`，SQLite 仅存 `v1.` 密文不含明文，清除后回到 `mode:"mock"` | `test: add user ai key crypto and settings api tests (red)` → `feat: white minimal theme, remove analysis notice and add user ai key settings`（c01afe3） |
 
+| 13 | 2026-12-20 | 工程完善 + 大模型调用开关 | 用户要求完善工程面：Playwright E2E、安全细节、默认分类稳定标识、备份与告警、迁移版本表、三宽度视觉回归；并反馈「填入 API Key 之后不能停止调用模型，需要能随时开启和停止大模型调用」 | **采纳**：① 设置页/接口新增大模型开关：`PATCH /api/ai/settings { enabled }`，暂停后保留 Key 但强制走本地规则（不请求外部、不回退服务器 Key、测试连接禁用 400），重新开启或再次保存恢复；② 设置页改为服务端注入初值，移除「设置加载中」；③ 新增 Playwright 配置与 3 条功能冒烟 + 1 条三宽度响应式截图（18 张，输出 `docs/evidence/responsive/`），CI 增加 `e2e` job 且 `deploy` 需 `[quality, e2e]`；④ CSRF Origin / Fetch Metadata 校验、HSTS、`AI_CUSTOM_API_HOSTS` 自定义域名白名单、测试连接 5 次/10 分钟限流、`:focus-visible` 焦点样式；⑤ 默认分类新增 `system_key` 稳定标识（AI 规则重命名后仍命中、删除后建议补建），`categories` 与 `user_ai_settings` 新列由幂等升级补齐；⑥ `schema_migrations` 版本表 + 跟踪式迁移脚本；⑦ `VACUUM INTO` 备份 / 完整性校验 / 恢复脚本与本地真实演练；⑧ `uptime.yml` 探活失败 Webhook 告警（企业微信/飞书/钉钉/通用） | 先写迁移/备份测试并补设置、安全、分类用例；最终 `npm test` 19 文件 118 项全部通过；`lint` / `typecheck` / `next build` 通过；`PW_CHANNEL=chrome npx playwright test` 4 passed（含 375/768/1280 无横向滚动）；实测备份→误删 1→0→恢复→1 且 `integrity_check=ok`；`npm run migrate` 本地库跳过 3 个已记录版本、`schema_migrations` 3 行 | `feat: e2e tests, ai call toggle, category system keys and ops hardening`（1d7b429）+ 本文档提交 |
+
 ## 二、翻车记录（被测试捕获的 AI 缺陷）
 
 ### 翻车 #1：未传 `month` 时导出文件名用成了默认当月
@@ -42,7 +44,7 @@
 - **根因分析**：把「筛选默认值」当成了「请求是否携带 month」，没有区分「默认查询当月」和「文件名规则」两个语义。
 - **我的修正提示词**：「导出文件名按请求是否带 month 决定：带 → light-ledger-YYYY-MM.csv；不带 → light-ledger-all.csv。」
 - **修复提交**：`fd96d76`（`feat: stats api and csv export with formula-injection guard`，同一提交内含 `fix`）
-- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 104 项仍全部通过。
+- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 118 项仍全部通过。
 
 ### 翻车 #2：金额提取正则缺少边界，把超限的 7 位数截成 6 位数
 
@@ -59,7 +61,7 @@
 
 ## 三、迁移与跟进记录
 
-- [x] 第 0–12 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
+- [x] 第 0–13 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
 - [x] 翻车记录 2 条均为测试真实捕获、保留失败输出并有修复提交与回归结果。
 - [x] 2026-12-20 发布准备调整：WorkBuddy 发布沙箱安装依赖失败（锁文件 `resolved` 指向 npmmirror 被拒 `EALLOWREMOTE`；本机重装又发现原生模块 better-sqlite3 需 Visual Studio 现场编译失败）→ 锁文件下载地址改为官方 `registry.npmjs.org`，数据库驱动切换为 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 薄封装、移除 better-sqlite3 依赖与 Docker 编译工具）；复验 `npm ci`、lint、typecheck、65 项测试、`next build`、seed 全部通过。
 - [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。

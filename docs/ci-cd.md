@@ -6,19 +6,20 @@
 
 | 工作流 | 文件 | 触发条件 | 作用 |
 |---|---|---|---|
-| `CI` | `.github/workflows/ci.yml` | 任意分支 `push`、`pull_request` | job `quality`：`npm ci` → `lint` → `typecheck` → `test` → `build`；main 分支 push 且 `quality` 通过后，job `deploy` 通过 SSH 部署到服务器 |
+| `CI` | `.github/workflows/ci.yml` | 任意分支 `push`、`pull_request` | job `quality`：`npm ci` → `lint` → `typecheck` → `test` → `build`；job `e2e`：安装 Chromium → `npm run test:e2e`（Playwright 冒烟 + 三宽度截图回归）；main 分支 push 且 `quality` 与 `e2e` 都通过后，job `deploy` 通过 SSH 部署到服务器 |
 | `Rollback` | `.github/workflows/rollback.yml` | `workflow_dispatch`（手动） | 回滚到 `previous` 或指定 40 位提交 SHA 对应的镜像 |
-| `Uptime check` | `.github/workflows/uptime.yml` | 每 15 分钟计划 + 手动 | 定时请求线上 `/health`，失败标红（可用性监控） |
+| `Uptime check` | `.github/workflows/uptime.yml` | 每 15 分钟计划 + 手动 | 定时请求线上 `/health`；失败标红，并在配置 `ALERT_WEBHOOK_URL` 时发送企业微信 / 飞书 / 钉钉 / 通用 Webhook 告警 |
 
 ## 2. CI 步骤与门禁
 
 - `quality`：Node 22、npm 缓存；环境变量 `SESSION_SECRET`（仅 CI 测试用假值）、`DATABASE_PATH=./data/ci.sqlite`、`LLM_MOCK=1`；`concurrency` 在 PR 上取消旧运行。
+- `e2e`：`needs: quality`；使用独立数据库 `DATABASE_PATH=./data/e2e.sqlite`、独立端口 `3100`；步骤：`npm ci` → `npx playwright install --with-deps chromium` → `npm run test:e2e`（内部先 `next build` 再启动 `next start -p 3100`）；失败时上传 `test-results/`（含 trace / 失败截图）供排查。3 条功能冒烟覆盖：白底主题与旧提示移除 + Tab 焦点、AI 快记建议新分类并保存、设置页保存 Key → 暂停 → 开启 → 清除；另有 1 条 375/768/1280 响应式无横向滚动 + 截图回归。
 - `deploy`：
-  - `needs: quality` —— **quality 任一测试或构建失败，deploy 不会执行，即"失败阻止发布"**；
+  - `needs: [quality, e2e]` —— **quality 或 e2e 任一失败，deploy 不会执行，即"失败阻止发布"**；
   - `if: github.event_name == 'push' && github.ref == 'refs/heads/main'` —— 只有 main 分支 push 触发，PR 分支不会部署；
   - 并发组 `deploy-production`，`cancel-in-progress: false`，避免部署中断；
   - 步骤：`Check deploy secrets`（未配置 Secrets 时 warning 并跳过后续步骤，避免未部署阶段误报红）→ `Deploy over SSH`。
-- PR 触发时只有 `quality`，用于评审前验证。
+- PR 触发时运行 `quality` 与 `e2e`，用于评审前验证。
 
 ## 3. 部署流程（服务器端）
 
@@ -42,6 +43,8 @@
 | `APP_DIR` | Secret | 否 | 默认 `/opt/light-ledger` |
 | `APP_PORT` | Secret | 否 | 默认 `3000` |
 | `HEALTH_URL` | Variable | 建议 | `http://<公网IP>:3000/health`，供 `uptime.yml` 定时探活 |
+| `ALERT_WEBHOOK_URL` | Secret | 可选 | 探活失败告警 Webhook（企业微信 / 飞书 / 钉钉机器人或自建接收地址）；不配置则跳过告警 |
+| `ALERT_WEBHOOK_TYPE` | Variable | 可选 | `wecom`（默认）/ `feishu` / `dingtalk` / `generic` |
 
 > 完整的租服务器、初始化（`scripts/server/init.sh`）、添加公钥、Secrets 配置逐步操作见 [deploy.md](./deploy.md)。
 
@@ -51,11 +54,11 @@ GitHub 仓库 → Settings → Branches → Add branch protection rule：
 
 1. Branch name pattern：`main`；
 2. 勾选 **Require a pull request before merging**；
-3. 勾选 **Require status checks to pass before merging** → 搜索并勾选 `Lint, typecheck, test, build`；
+3. 勾选 **Require status checks to pass before merging** → 搜索并勾选 `Lint, typecheck, test, build` 与 `E2E smoke (Playwright)`；
 4. 勾选 **Require branches to be up to date before merging**（可选）；
 5. 保存。
 
-配置后：失败的 PR 无法合并到 main；main 只能通过已通过检查的 PR 更新；而 main 的 push 只有在 `quality` 通过后才会进入 `deploy`。
+配置后：失败的 PR 无法合并到 main；main 只能通过已通过检查的 PR 更新；而 main 的 push 只有在 `quality` 与 `e2e` 都通过后才会进入 `deploy`。
 
 ## 6. 回滚
 
@@ -66,5 +69,7 @@ GitHub 仓库 → Settings → Branches → Add branch protection rule：
 ## 7. 证据归档
 
 - 7 张报告截图与时间线记录在 [evidence/records.md](./evidence/records.md)。
+- 375 / 768 / 1280 三宽度响应式截图归档在 [evidence/responsive/](./evidence/responsive/)（由 `tests/e2e/responsive.spec.ts` 生成，共 18 张：登录 + 5 个页面 × 3 宽度）。
+- 本地/CI 运行 E2E 的测试结果目录 `test-results/`、报告 `playwright-report/` 已 gitignore。
 - 截图对应关系：图 7-1 成功运行（`fig7-1-ci-success.png`）、图 7-2 失败被阻断（`fig7-2-ci-failed.png`）、图 7-3 修复或回滚后恢复（`fig7-3-recovered.png`）。
 - CI 运行页面：<https://github.com/hjiancheng/light-ledger/actions>。
