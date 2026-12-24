@@ -32,17 +32,19 @@ prefix = os.environ['PREFIX']
 
 exclude_dirs = {
     'node_modules', '.next', '.git', 'data', 'coverage', 'playwright-report',
-    'test-results', 'dist', '.workbuddy', '__pycache__', '.idea', '.vscode',
+    'test-results', 'test-results-llm', 'dist', 'backups', '.workbuddy',
+    '__pycache__', '.idea', '.vscode',
 }
 exclude_file_globs = ['*.log', '*.sqlite', '*.sqlite-*', '*.tsbuildinfo', 'Thumbs.db', '.DS_Store']
 allow_files = {'.env.example'}
-exclude_extra = {'.session_secret'}
 exclude_extra = {'.session_secret'}
 
 
 def excluded(rel: str) -> bool:
     if rel in allow_files:
         return False
+    if rel in exclude_extra:
+        return True
     base = os.path.basename(rel)
     if rel == '.env' or rel.startswith('.env.'):
         return True
