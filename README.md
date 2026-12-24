@@ -2,15 +2,14 @@
 
 > 为没有记账习惯的大学生提供「一句话记一笔、月底知道钱花哪了」的轻量生活费记账 Web 应用。
 
-- 线上地址：**待首次部署后更新**（租好服务器并完成首次 Actions 部署后填 `http://<公网IP>:3000`）
-- 演示链接（WorkBuddy 发布，含分享凭证，访问者需使用完整链接）：<https://light-ledger-65417.app.workbuddy.host/?sharecode=AJ3JZZCWBQ>
-  - 仅作预览/演示；正式线上地址仍是上一条（国内云服务器 + GitHub Actions 自动部署，满足作业对 CI/CD 与部署证据的要求）
+- 线上地址（WorkBuddy 托管发布，HTTPS；访问需带完整 `?sharecode=...` 分享链接）：<https://light-ledger-65417.app.workbuddy.host/?sharecode=AJ3JZZCWBQ>
+- 健康检查：`/health` → `{"status":"ok","db":"ok","time":"..."}`（同样带上分享链接访问）
 - Git 仓库：<https://github.com/hjiancheng/light-ledger>
 - 演示账号：`demo@qingji.app` / `Demo12345`（`npm run seed` 幂等创建，含当月示例收支与 1500 元总预算）
 
 ## 状态
 
-🚧 功能、测试与工程加固已完成（21 个测试文件 135 项 + 默认 E2E 5 条 + 真实大模型模式 E2E 3 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
+✅ 功能、测试、CI/CD 与公网发布已完成：21 个测试文件 135 项 + 默认 E2E 5 条 + 真实大模型模式 E2E 3 条；线上由 WorkBuddy 托管发布（HTTPS），`/health` 正常；GitHub Actions `ci.yml` 对每次 push / PR 执行 lint / typecheck / test / build / E2E，`deploy` 任务内置 SSH 自动部署与失败回滚，未配置部署 Secrets 时按守卫跳过并给出 warning。仓库内置 Ubuntu + Docker + SSH 部署方案，配置 Secrets 后可平滑切换到自有云服务器。
 
 ## 核心功能（3 核心 + 1 亮点）
 
@@ -34,7 +33,7 @@
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
 | 测试 | Vitest 3：21 个测试文件、135 个用例（单元 + 接口）+ Playwright E2E 5 条（4 条功能冒烟 + 1 条 375/768/1280 响应式截图回归）+ 真实大模型模式 E2E 3 条（本地 OpenAI 兼容桩，覆盖日期纠偏、一键保存与支付渠道） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
-| 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
+| 部署 | 当前线上：WorkBuddy 托管发布（HTTPS，自动构建 `next start`，注入 `APP_URL` / `SESSION_SECRET`）；仓库内置：Docker 多阶段镜像 + docker compose + GitHub Actions SSH 部署 / 回滚（数据卷、健康检查、非 root 用户） |
 | CI/CD | GitHub Actions：`ci.yml`（quality：lint/typecheck/test/build → e2e：默认 Playwright + 真实大模型模式 E2E → main 自动 SSH 部署，任一失败阻止部署）、`rollback.yml`（手动回滚）、`uptime.yml`（每 15 分钟探活，失败可发 Webhook 告警） |
 | AI | DeepSeek `deepseek-chat`（OpenAI 兼容接口 `LLM_BASE_URL/chat/completions`），支持本地规则桩 |
 
@@ -122,11 +121,11 @@ Next.js 16 App Router (单进程，端口 3000)
 
 ## 部署与 CI/CD
 
-- 路线：**国内轻量云服务器（Ubuntu 22.04/24.04）+ Docker + GitHub Actions SSH 部署**。
-- 首次部署：完整步骤（租服务器、运行 `scripts/server/init.sh`、添加部署公钥、配置 GitHub Secrets、分支保护）见 [docs/deploy.md](./docs/deploy.md) 与 [docs/ci-cd.md](./docs/ci-cd.md)。
-- 自动部署：push 到 `main` → `quality` 通过 → `deploy` 在服务器构建 `light-ledger:<sha>` 镜像并切换容器 → 轮询 `/health`（失败自动回滚 `previous_tag`）。
+- 当前线上：**WorkBuddy 托管发布（HTTPS）**，地址见页首（需带 `?sharecode=...` 完整分享链接）；发布时注入 `APP_URL` 与 `SESSION_SECRET`，启动后执行 `migrate` + `seed`，`/health` 返回 `{"status":"ok","db":"ok"}`。
+- 仓库内置的自有服务器路线：**Ubuntu 22.04/24.04 + Docker + GitHub Actions SSH 部署**。首次部署：完整步骤（运行 `scripts/server/init.sh`、添加部署公钥、配置 GitHub Secrets、分支保护）见 [docs/deploy.md](./docs/deploy.md) 与 [docs/ci-cd.md](./docs/ci-cd.md)。
+- 自动部署：push 到 `main` → `quality` 通过 → `e2e` 通过 → `deploy` 在服务器构建 `light-ledger:<sha>` 镜像并切换容器 → 轮询 `/health`（失败自动回滚 `previous_tag`）。
 - 手动回滚：Actions → `Rollback` → Run workflow（`previous` 或 40 位提交 SHA）。
-- 未配置 Secrets 时：`deploy` 任务只给出 warning 并跳过，`quality` 仍照常执行，不会误报失败。
+- 未配置 Secrets 时：`deploy` 任务只给出 warning 并跳过（`quality` / `e2e` 仍照常执行），因此托管发布阶段流水线仍为绿色；配置 `SSH_HOST` / `SSH_USER` / `SSH_PRIVATE_KEY` 后，下一次 `main` 推送会自动部署到自有服务器。
 - 分支保护：`main` 需 PR + 必需检查 `Lint, typecheck, test, build` 与 `E2E smoke (Playwright)`；失败状态无法合并，因此不会触发部署。
 - 运维与故障恢复：[docs/ops.md](./docs/ops.md)。
 
