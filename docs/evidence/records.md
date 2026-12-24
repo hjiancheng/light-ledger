@@ -9,7 +9,7 @@
 | 图号 | 文件名 | 内容要求 | 状态 |
 |---|---|---|---|
 | 图 4-1 | `fig4-1-git-log.png` | Git 提交历史（小步提交、先测后改）：`git log --oneline --graph` 最近 32 条，含 `test: ... (red)` → `feat: ...` 交替与 `HEAD -> main` | ✅ 已截（Git Bash 终端，2026-12-24） |
-| 图 5-1 | `fig5-1-tests-pass.png` | 本地 `npm test` 全部通过：命令、`Test Files 21 passed (21)`、`Tests 135 passed (135)`、`Duration 12.07s` | ✅ 已截（2026-12-24 本地真实运行） |
+| 图 5-1 | `fig5-1-tests-pass.png` | 本地 `npm test` 全部通过：命令、`Test Files 21 passed (21)`、`Tests 135 passed (135)`、`Duration 12.07s`（已对 `RUN` 行中的本机临时路径做黑条隐私遮挡，不影响测试结果） | ✅ 已截（2026-12-24 本地真实运行） |
 | 图 6-1 | `fig6-1-home.png` | 线上系统首页（含浏览器地址栏 `https://light-ledger-65417.app.workbuddy.host/transactions`）与页面实际内容（预算 1500 / 已用 90 / 5 条种子记录） | ✅ 已截（2026-12-24，WorkBuddy 托管发布） |
 | 图 6-2 | `fig6-2-health.png` | 线上 `/health` 返回 `{"status":"ok","db":"ok","time":"..."}`（含浏览器地址栏） | ✅ 已截（2026-12-24） |
 | 图 7-1 | `fig7-1-ci-success.png` | GitHub Actions 成功运行 run #28：`ci.yml`，quality 全绿 → E2E 全绿 → `Deploy to server (SSH)` 显示完成（未配置 Secrets 的步骤按守卫跳过） | ✅ 已截（run 51486196848） |

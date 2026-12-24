@@ -15,7 +15,7 @@
 | AI 能力 | DeepSeek `deepseek-chat`（OpenAI 兼容接口），8s 超时；`LLM_MOCK=1` 本地规则桩（离线可测可演示） |
 | 部署路线 | 国内轻量云服务器（Ubuntu 22.04/24.04）+ Docker + GitHub Actions SSH 自动部署；WorkBuddy 发布仅作额外演示链接（非必须） |
 | 演示账号 | `demo@qingji.app` / `Demo12345`（`npm run seed` 幂等创建） |
-| Git 身份 | 本地仓库 `user.name=hjiancheng`、`user.email=3080487085@qq.com` |
+| Git 身份 | 本地仓库 `user.name=hjiancheng`、`user.email=242395051+hjiancheng@users.noreply.github.com`（GitHub noreply 邮箱，不公开个人邮箱） |
 
 ### 环境检查结果（Prompt 0）
 
