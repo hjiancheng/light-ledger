@@ -71,6 +71,6 @@ GitHub 仓库 → Settings → Branches → Add branch protection rule：
 - 7 张报告截图与时间线记录在 [evidence/records.md](./evidence/records.md)。
 - 375 / 768 / 1280 三宽度响应式截图归档在 [evidence/responsive/](./evidence/responsive/)（由 `tests/e2e/responsive.spec.ts` 生成，共 18 张：登录 + 5 个页面 × 3 宽度）。
 - 本地/CI 运行 E2E 的测试结果目录 `test-results/`、`test-results-llm/`、报告 `playwright-report/` 已 gitignore。
-- 真实大模型模式 E2E 覆盖：首屏「大模型识别 · 服务器默认」徽标、模型编造过期日期（2025-06-11）被归一化为今天后「识别并保存」在当月账单可见、模型返回「其他 + 新分类」一键自动建类入账、收入入账。
+- 真实大模型模式 E2E 覆盖：首屏「大模型识别 · 服务器默认」徽标、模型编造过期日期（2025-06-11）被归一化为今天后「识别并保存」在当月账单可见、模型返回「其他 + 新分类」一键自动建类入账、收入入账、模型返回 `paymentChannel=alipay` 后保存并显示支付方式徽标 / 筛选 / 统计分布。
 - 截图对应关系：图 7-1 成功运行（`fig7-1-ci-success.png`）、图 7-2 失败被阻断（`fig7-2-ci-failed.png`）、图 7-3 修复或回滚后恢复（`fig7-3-recovered.png`）。
 - CI 运行页面：<https://github.com/hjiancheng/light-ledger/actions>。

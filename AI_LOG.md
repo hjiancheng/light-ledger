@@ -34,6 +34,8 @@
 
 | 17 | 2026-12-20 | 真实大模型下「识别并保存」账目"消失"（模型编造过期日期） | 用户反馈：「用了大模型之后，没有真正保存到记账那里」 | **线上复现定位**：演示账号在预览配置了 DeepSeek Key（`GET /api/ai/settings` → `mode:"user"`）；调用 `POST /api/ai/parse` 两次均返回 `occurredAt:"2025-06-11"`；查询 `GET /api/transactions?month=2025-06` 发现 5 笔测试记录全被存进 2025 年 6 月，而账单页默认查当月 2026-12 → 记录存在但看不到。**修复**：① `callLlmForDraft` 用户消息注入「今天是 YYYY-MM-DD（Asia/Shanghai）」与昨天/前天换算，SYSTEM 提示要求 `occurredAt` 按今天计算；② `normalizeLlmOutput` 新增 `isAcceptableLlmDate`（只接受今天往前 366 天内、允许 +1 天时区，否则回落今天）；③ 「记一笔」页服务端注入 `initialAiMode`，首屏不再闪「本地规则识别」；④ 保存后按记录月份跳转 `/transactions?month=YYYY-MM`，账单页读取该参数；⑤ 修复真实模型按提示返回 `category:"其他" + suggestNewCategory` 时建议被吞的问题 | 新增 5 项 Vitest（`llm-normalize` 3 + `ai-parse` 1 + `category-suggest` 1），修复前确认失败（`expected '2025-06-11' to be '2026-12-20'` 等），修复后全量 20 文件 127 项通过；新增真实大模型模式 E2E（`scripts/e2e-llm-stub.mjs` + `playwright.llm.config.ts` + `tests/e2e-llm/save.spec.ts`）2 条通过，原 E2E 5 条通过；lint / typecheck / build 通过；CI `e2e` job 追加真实大模型 E2E 步骤 | `fix: correct hallucinated llm dates and real-llm one-click save; add real-llm e2e`（2597e3b） |
 
+| 18 | 2026-12-24 | 支付渠道（微信 / 支付宝等）关键词识别与统计 | 用户提议：「加入对平日常用的微信支付、支付宝支付等进行关键词检测，并对不同平台支付情况进行分类总结，方便用户查看」；讨论后确认按渠道级 MVP 实施（分类与渠道分离、可手动修改、历史数据不硬猜） | **采纳**：① 新增 `src/lib/payment-channels.ts`（支付宝 / 微信支付 / 校园卡 / 银行卡 / 现金 / 其他支付，关键词优先级 + 英文词边界，标签与 normalize 共用）；② `transactions` 新增 `payment_channel` 列（旧库 `applySchemaUpgrades` 幂等补列默认空串不改写历史；`migrations/004_payment_channel.sql` 补索引）；③ 交易接口支持 `paymentChannel` 创建/编辑/校验与 `?channel=` 筛选（`none`=未记录），CSV 导出新增「支付方式」列；④ `GET /api/stats` 新增 `byChannel`（金额 / 笔数 / 占比）；⑤ AI 快记规则桩与真实模型均识别渠道并在草稿中返回 `paymentChannel`，模型缺失/非法时按原文关键词兜底；⑥ 「记一笔」支付方式下拉（AI 自动回填、可改），账单行内徽标 + 支付方式筛选 + 编辑可改，统计页新增「支付方式分布」卡片；种子示例数据补充渠道 | 新增测试：`payment-channel` 单元 5 项、交易接口支付方式 CRUD/筛选/校验、AI 解析规则 + 真实模型渠道与兜底、统计 `byChannel` 与 CSV 支付方式列/筛选、迁移 004 与旧库补列；Vitest 21 文件 135 项通过，lint / typecheck / build 通过；E2E 默认 5 条 + 真实大模型模式 3 条通过（新增支付宝徽标 / 筛选 / 统计分布断言） | `feat: payment channel detection, filtering, stats and ai parsing`（62e6d9a） |
+
 ## 二、翻车记录（被测试捕获的 AI 缺陷）
 
 ### 翻车 #1：未传 `month` 时导出文件名用成了默认当月
@@ -52,7 +54,7 @@
 - **根因分析**：把「筛选默认值」当成了「请求是否携带 month」，没有区分「默认查询当月」和「文件名规则」两个语义。
 - **我的修正提示词**：「导出文件名按请求是否带 month 决定：带 → light-ledger-YYYY-MM.csv；不带 → light-ledger-all.csv。」
 - **修复提交**：`fd96d76`（`feat: stats api and csv export with formula-injection guard`，同一提交内含 `fix`）
-- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 127 项仍全部通过。
+- **回归结果**：修复后 `npm test` → Test Files 8 passed (8)，Tests 46 passed (46)；后续扩充至 135 项仍全部通过。
 
 ### 翻车 #2：金额提取正则缺少边界，把超限的 7 位数截成 6 位数
 
@@ -65,7 +67,7 @@
 - **根因分析**：正则没有「前后不能是更长数字/小数的一部分」的约束，`\d{1,6}` 对 7 位数字做了前缀截断匹配。
 - **我的修正提示词**：「金额提取正则补前后边界，避免把 9999999 截成 999999；长数字/多小数应整体不匹配。」
 - **修复提交**：`6795995`（`feat: ai quick-entry with fallback; fix amount extraction boundary`）
-- **回归结果**：修复后 `npm test` → Test Files 10 passed (10)，Tests 61 passed (61)；后续扩充至 127 项仍全部通过。
+- **回归结果**：修复后 `npm test` → Test Files 10 passed (10)，Tests 61 passed (61)；后续扩充至 135 项仍全部通过。
 
 ### 翻车 #3：真实大模型把记账日期编造成 2025-06-11，记录"存了却看不到"
 
@@ -85,7 +87,7 @@
 
 ## 三、迁移与跟进记录
 
-- [x] 第 0–17 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
+- [x] 第 0–18 轮已全部记录并与提交对应；各轮的真实运行结果见上表。
 - [x] 翻车记录 3 条均为测试真实捕获、保留失败输出并有修复提交与回归结果（#3 为线上真实大模型复现后固化为自动化测试）。
 - [x] 2026-12-20 发布准备调整：WorkBuddy 发布沙箱安装依赖失败（锁文件 `resolved` 指向 npmmirror 被拒 `EALLOWREMOTE`；本机重装又发现原生模块 better-sqlite3 需 Visual Studio 现场编译失败）→ 锁文件下载地址改为官方 `registry.npmjs.org`，数据库驱动切换为 Node 22 内置 `node:sqlite`（`src/lib/db.ts` 薄封装、移除 better-sqlite3 依赖与 Docker 编译工具）；复验 `npm ci`、lint、typecheck、65 项测试、`next build`、seed 全部通过。
 - [ ] Prompt 10–15（CI/CD 证据、报告、截图、演示）完成后继续在本文件追加。

@@ -10,7 +10,7 @@
 
 ## 状态
 
-🚧 功能、测试与工程加固已完成（20 个测试文件 127 项 + 默认 E2E 5 条 + 真实大模型模式 E2E 2 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
+🚧 功能、测试与工程加固已完成（21 个测试文件 135 项 + 默认 E2E 5 条 + 真实大模型模式 E2E 3 条）；服务器已租用，待配置部署 Secrets 并完成首次公网部署与 7 张报告截图。
 
 ## 核心功能（3 核心 + 1 亮点）
 
@@ -24,6 +24,7 @@
 8. **自带大模型 Key（BYOK）与调用开关**：设置页 `/settings` 可填写自己的 API Key，支持 DeepSeek / 通义千问 / 智谱 GLM / Kimi / 自定义 OpenAI 兼容服务；Key 以 AES-256-GCM 加密保存在服务端，接口与页面只回显末 4 位；保存后 AI 快记与 AI 账单分析优先使用用户自己的模型。**可随时「暂停 / 开启大模型调用」**：暂停后保留 Key 但不请求任何外部模型、AI 统一走本地规则；也支持「测试连接」（每用户 10 分钟最多 5 次）与「清除我的 Key」。自定义 Base URL 在正式环境仅允许 https 且域名需在服务端 `AI_CUSTOM_API_HOSTS` 白名单中。
 9. **界面风格**：纯白底简约风（页面 / 侧栏 / 顶栏 `#FFFFFF`），卡片细边框 + 轻阴影，卡片内分区用浅灰 `#F7F6F3` 区分层次；墨绿主色与珊瑚橙支出强调保持不变；已用 Playwright 在 375 / 768 / 1280 三个宽度回归并留档截图（`docs/evidence/responsive/`）。
 10. **工程与运维**：版本化迁移（`schema_migrations` + 幂等旧库升级）、SQLite 一致性备份 / 恢复脚本（`VACUUM INTO` + `integrity_check`）、探活失败 Webhook 告警（企业微信 / 飞书 / 钉钉 / 通用）、写请求 CSRF Origin 校验与 HSTS、Playwright E2E 冒烟（登录、AI 快记建议分类、设置页开关、三宽度响应式）。
+11. **支付方式（支付渠道）识别与统计**：备注 / 一句话里写「微信 / 支付宝 / 花呗 / 校园卡 / 银行卡 / 现金」等会自动识别支付渠道（规则与真实大模型均支持；模型没给出或给错时按原文关键词兜底）。「记一笔」可手动选择或修改，账单行显示渠道徽标、可按支付方式筛选、编辑可补记，CSV 导出含「支付方式」列；统计页新增「支付方式分布」卡片（当月各渠道支出金额 / 笔数 / 占比）。分类回答「钱花在什么上」，支付渠道回答「从哪付的」；历史账单不硬猜，默认「未记录」。
 
 ## 技术栈（实际安装版本）
 
@@ -31,7 +32,7 @@
 |---|---|
 | 前端 + 后端 | Next.js 16.5.3（App Router）+ React 19 + TypeScript 5 + Tailwind CSS 3 |
 | 数据库 | SQLite（Node.js 22 内置 `node:sqlite`，零原生依赖），文件放 `DATABASE_PATH`，Docker 中挂载 `/app/data` 持久卷 |
-| 测试 | Vitest 3：20 个测试文件、127 个用例（单元 + 接口）+ Playwright E2E 5 条（4 条功能冒烟 + 1 条 375/768/1280 响应式截图回归）+ 真实大模型模式 E2E 2 条（本地 OpenAI 兼容桩，覆盖日期纠偏与一键保存） |
+| 测试 | Vitest 3：21 个测试文件、135 个用例（单元 + 接口）+ Playwright E2E 5 条（4 条功能冒烟 + 1 条 375/768/1280 响应式截图回归）+ 真实大模型模式 E2E 3 条（本地 OpenAI 兼容桩，覆盖日期纠偏、一键保存与支付渠道） |
 | 校验 / 日志 | zod；JSON 行结构化日志（含 `reqId` / `uid` / `status` / `ms`） |
 | 部署 | Docker 多阶段镜像 + docker compose（数据卷、健康检查、非 root 用户） |
 | CI/CD | GitHub Actions：`ci.yml`（quality：lint/typecheck/test/build → e2e：默认 Playwright + 真实大模型模式 E2E → main 自动 SSH 部署，任一失败阻止部署）、`rollback.yml`（手动回滚）、`uptime.yml`（每 15 分钟探活，失败可发 Webhook 告警） |
@@ -93,10 +94,10 @@ qingji/
 ├─ src/
 │  ├─ app/              # 页面（/login /transactions /add /stats /categories /settings）、/health、/api/[...path]
 │  ├─ components/       # 白底简约风 UI 组件（AppShell、AuthForm、TransactionsClient、AiSettingsClient…）
-│  ├─ lib/              # db、auth、money、budget、csv、llm、analysis、http、logger、api 路由与客户封装
+│  ├─ lib/              # db、auth、money、budget、csv、llm、analysis、payment-channels、http、logger、api 路由与客户封装
 │  ├─ instrumentation.ts# 启动时确保数据库表存在
 │  └─ middleware 无（鉴权在服务端页面与 API 路由内完成）
-├─ migrations/          # 001_init.sql / 002_user_ai_settings.sql / 003_category_system_key_and_ai_toggle.sql（schema_migrations 记录版本）
+├─ migrations/          # 001_init.sql / 002_user_ai_settings.sql / 003_category_system_key_and_ai_toggle.sql / 004_payment_channel.sql（schema_migrations 记录版本）
 ├─ scripts/             # migrate.ts / seed.ts / backup.ts / restore.ts / e2e-reset.mjs / e2e-llm-stub.mjs / package.sh / server/*.sh
 ├─ tests/               # tests/unit、tests/integration、tests/e2e 与 tests/e2e-llm（真实大模型模式 Playwright）
 ├─ playwright.config.ts / playwright.llm.config.ts  # 默认 E2E 与真实大模型模式 E2E 配置
@@ -137,10 +138,10 @@ Next.js 16 App Router (单进程，端口 3000)
 |---|---|
 | 认证 | `POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me` |
 | 分类 | `GET/POST /api/categories`、`PATCH/DELETE /api/categories/:id`（新增 / 改名 / 删除；AI 快记可建议新分类，确认后调用新增） |
-| 交易 | `GET/POST /api/transactions`、`GET/PATCH/DELETE /api/transactions/:id` |
+| 交易 | `GET/POST /api/transactions`、`GET/PATCH/DELETE /api/transactions/:id`（记录含 `paymentChannel` 支付渠道；列表与导出支持 `?channel=wechat|...|none` 筛选，`none` 为未记录） |
 | 预算 | `GET/PUT /api/budgets`、`DELETE /api/budgets/:id` |
-| 统计 / 导出 | `GET /api/stats?month=YYYY-MM`、`GET /api/export/transactions` |
-| AI 快记 | `POST /api/ai/parse` |
+| 统计 / 导出 | `GET /api/stats?month=YYYY-MM`（新增 `byChannel` 支付渠道汇总）、`GET /api/export/transactions`（支持 `?channel=`，CSV 含「支付方式」列） |
+| AI 快记 | `POST /api/ai/parse`（草稿新增 `paymentChannel` 支付渠道，未提到为 `null`） |
 | AI 账单分析 | `POST /api/ai/analyze`（body: `{ month }` → 健康度评分、洞察、建议；含规则兜底） |
 | AI 设置（用户自带 Key） | `GET/PUT/PATCH/DELETE /api/ai/settings`、`POST /api/ai/settings/test`（`PATCH { enabled }` 开启/暂停大模型调用；Key 仅存 AES-256-GCM 密文，回显脱敏末 4 位；未配置时回退服务器默认 / 本地规则；自定义 Base URL 需域名白名单） |
 | 系统 | `GET /health`、`GET /api/status` |

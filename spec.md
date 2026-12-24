@@ -207,6 +207,15 @@
 - 模型按提示返回 `category:"其他"`（或列表外分类）且 `suggestNewCategory` 合法时，`draft.suggestedCategory` 仍需附带建议（已存在同名分类时直接选用该分类，非法名忽略）；已精确命中现有分类时忽略建议。
 - 「记一笔」页由服务端注入当前 AI 模式作为首屏徽标（不再先闪「本地规则识别」）；「识别并保存」与手工保存成功后按记录日期所在月份跳转：当月 `/transactions`，跨月 `/transactions?month=YYYY-MM`，账单页读取该参数并切换月份。
 
+### FR-17 支付渠道（支付方式）识别与统计（扩展）
+
+- 支付渠道取值：`alipay` 支付宝、`wechat` 微信支付、`campus` 校园卡、`bank` 银行卡、`cash` 现金、`other` 其他支付；空字符串 `""` 表示「未记录」。历史账单不猜测、默认未记录。
+- 关键词识别（`src/lib/payment-channels.ts`，服务端与前端共用）：支付宝（支付宝 / zfb / alipay / 花呗 / 余额宝 / 蚂蚁花呗）→ 微信支付（微信支付 / 微信 / wechat / wx / 零钱 / 零钱通）→ 校园卡（校园卡 / 校园一卡通 / 一卡通 / 饭卡）→ 银行卡（银行卡 / 储蓄卡 / 信用卡 / 云闪付 / 银联 / Apple Pay）→ 现金 → 其他支付（美团支付 / 京东支付 / 京东白条 / 白条 / 多多支付 / 抖音支付）；按上述优先级匹配，英文关键词按词边界匹配（避免 `wxid`、`alipayx` 误判）；`normalizePaymentChannel` 接受 id、中文标签或含关键词的文本，未知值回落空串。
+- 数据模型：`transactions.payment_channel TEXT NOT NULL DEFAULT ''`；旧库由 `applySchemaUpgrades` 幂等补列（默认空串，不改写历史记录），`migrations/004_payment_channel.sql` 补索引 `idx_tx_user_channel`。
+- 交易接口：`POST /api/transactions` 可传 `paymentChannel`（缺省为空；非法值 400）；`PATCH /api/transactions/:id` 可修改或清空（不传保持原值）；列表与导出支持 `?channel=wechat|alipay|...|none`（`none` 筛选未记录，非法值 400）；响应 `data.paymentChannel`；CSV 导出表头为 `日期,类型,分类,支付方式,金额(元),备注`（空值显示「未记录」）。
+- AI 快记：规则桩与真实模型均返回 `draft.paymentChannel`（未提到为 `null`）；真实模型提示词提供可选渠道列表，模型返回值经 `normalizePaymentChannel` 规范化，缺失或非法时按用户原文关键词兜底识别；「记一笔」识别后自动回填支付方式，用户可改；「识别并保存」一并保存。
+- 统计：`GET /api/stats` 增加 `byChannel`（当月支出按渠道汇总：`channel / label / amountCents / count / percent`，按金额降序，空月份为空数组，仅含当前用户）；统计页新增「支付方式分布」卡片；账单页行内显示渠道徽标、支持按支付方式筛选、编辑弹窗可补记支付方式。
+
 ---
 
 ## 5. 数据模型
@@ -250,6 +259,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   type         TEXT    NOT NULL CHECK (type IN ('expense','income')),
   amount_cents INTEGER NOT NULL CHECK (amount_cents > 0 AND amount_cents <= 99999999),
   note         TEXT    NOT NULL DEFAULT '' CHECK (length(note) <= 100),
+  payment_channel TEXT NOT NULL DEFAULT '',
   occurred_at  TEXT    NOT NULL CHECK (occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
   created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -257,6 +267,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE INDEX IF NOT EXISTS idx_tx_user_date      ON transactions(user_id, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_tx_user_cat       ON transactions(user_id, category_id);
 CREATE INDEX IF NOT EXISTS idx_tx_user_type_date ON transactions(user_id, type, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_tx_user_channel   ON transactions(user_id, payment_channel, occurred_at);
 
 CREATE TABLE IF NOT EXISTS budgets (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -311,17 +322,17 @@ users 1 ──< ai_calls
 | POST | `/api/categories` | 是 | `{ name, type }` | `201 { data: {...} }` | 400；409 CATEGORY_EXISTS |
 | PATCH | `/api/categories/:id` | 是 | `{ name }` | `200 { data: {...} }` | 400；404 CATEGORY_NOT_FOUND；409 CATEGORY_EXISTS |
 | DELETE | `/api/categories/:id` | 是 | 无 | `204` | 404 CATEGORY_NOT_FOUND；409 CATEGORY_IN_USE |
-| GET | `/api/transactions` | 是 | `?month=YYYY-MM&type=&categoryId=&q=&page=1&pageSize=20` | `200 { data: [{ id, type, amountCents, category: { id, name }, note, occurredAt, createdAt }], summary: { incomeCents, expenseCents, netCents }, pagination: { page, pageSize, total, totalPages } }` | 400 VALIDATION_ERROR；401 |
-| POST | `/api/transactions` | 是 | `{ type, amount, categoryId, note?, occurredAt? }` | `201 { data: {...} }` | 400 VALIDATION_ERROR / CATEGORY_TYPE_MISMATCH；404 CATEGORY_NOT_FOUND |
+| GET | `/api/transactions` | 是 | `?month=YYYY-MM&type=&categoryId=&channel=&q=&page=1&pageSize=20`（`channel=none` 筛选未记录） | `200 { data: [{ id, type, amountCents, category: { id, name }, note, paymentChannel, occurredAt, createdAt }], summary: { incomeCents, expenseCents, netCents }, pagination: { page, pageSize, total, totalPages } }` | 400 VALIDATION_ERROR；401 |
+| POST | `/api/transactions` | 是 | `{ type, amount, categoryId, note?, paymentChannel?, occurredAt? }`（`paymentChannel`：`alipay \| wechat \| campus \| bank \| cash \| other \| ""`，缺省为空） | `201 { data: {...} }` | 400 VALIDATION_ERROR / CATEGORY_TYPE_MISMATCH；404 CATEGORY_NOT_FOUND |
 | GET | `/api/transactions/:id` | 是 | 无 | `200 { data: {...} }` | 404 TRANSACTION_NOT_FOUND |
 | PATCH | `/api/transactions/:id` | 是 | 同 POST 字段（部分字段可选） | `200 { data: {...} }` | 400；404 TRANSACTION_NOT_FOUND / CATEGORY_NOT_FOUND |
 | DELETE | `/api/transactions/:id` | 是 | 无 | `204` | 404 TRANSACTION_NOT_FOUND |
 | GET | `/api/budgets` | 是 | `?month=YYYY-MM`（必填） | `200 { month, data: [{ id, month, categoryId, categoryName, amountCents, spentCents, percent, status }] }`（总预算 `categoryId=null`、`categoryName="总预算"`；未设总预算时不返回条目，页面按「未设置」展示） | 400 VALIDATION_ERROR；401 |
 | PUT | `/api/budgets` | 是 | `{ month, categoryId?\|null, amount }`（`categoryId` 省略或 null 为总预算；金额规则同 FR-2） | `200 { data: {...} }`（有则更新、无则创建） | 400；404 CATEGORY_NOT_FOUND |
 | DELETE | `/api/budgets/:id` | 是 | 无 | `204` | 404 BUDGET_NOT_FOUND |
-| GET | `/api/stats` | 是 | `?month=YYYY-MM`（必填） | `200 { month, incomeCents, expenseCents, netCents, byCategory: [{ categoryId, name, amountCents, percent }], daily: [{ date, expenseCents }] }` | 400；401 |
-| GET | `/api/export/transactions` | 是 | `?month=&type=&categoryId=&q=` | `200 text/csv`（UTF-8 BOM，见 FR-6） | 400；401 |
-| POST | `/api/ai/parse` | 是 | `{ text }`（1–200 字符） | `200 { ok: true, draft }` 或 `200 { ok: false, fallback: true, reason }` | 400 VALIDATION_ERROR；401；429 AI_RATE_LIMITED |
+| GET | `/api/stats` | 是 | `?month=YYYY-MM`（必填） | `200 { month, incomeCents, expenseCents, netCents, byCategory: [{ categoryId, name, amountCents, percent }], byChannel: [{ channel, label, amountCents, count, percent }], daily: [{ date, expenseCents }] }` | 400；401 |
+| GET | `/api/export/transactions` | 是 | `?month=&type=&categoryId=&channel=&q=` | `200 text/csv`（UTF-8 BOM，列：日期,类型,分类,支付方式,金额(元),备注，见 FR-6/FR-17） | 400；401 |
+| POST | `/api/ai/parse` | 是 | `{ text }`（1–200 字符） | `200 { ok: true, draft }`（draft 含 `paymentChannel`，未识别为 `null`）或 `200 { ok: false, fallback: true, reason }` | 400 VALIDATION_ERROR；401；429 AI_RATE_LIMITED |
 | GET | `/health` | 否 | 无 | `200 { status: "ok", db: "ok", time }` | 503 `{ status: "error", db: "fail", time }` |
 | GET | `/api/status` | 否 | 无 | `200 { status, version, uptimeSeconds }`（不含任何环境变量） | — |
 
@@ -375,6 +386,7 @@ users 1 ──< ai_calls
 | AC-17 | 记一笔页按 `/api/ai/settings` 模式显示对应徽标（大模型识别 / 服务器默认 / 本地规则识别 / 本地规则 · 已暂停大模型）；点击「识别并保存」输入「昨天 奶茶 9」后直接保存为支出/餐饮/¥9.00/昨天并跳转账单，建议新分类时自动创建/复用，保存失败保留表单；`/api/ai/parse` 仍不写库；暂停后徽标与提示同步变化且代填可用。 |
 | AC-18 | 未配置 Key / 暂停大模型（本地规则）时，`POST /api/ai/parse`「我今天收入了30块」返回 `type:"income", amountCents:3000, categoryName:"其他"`（收入「其他」分类），确认保存交易 `type=income`；「入账 88」「卖二手赚了50」同样为收入；常见支出（今天支出 30 / 午饭 15 / 打车 12.5）仍为支出。 |
 | AC-19 | 真实模型返回 `occurredAt:"2025-06-11"` 时 `POST /api/ai/parse` 草稿日期归一化为今天，发送给上游的用户消息包含今天日期；保存后当月列表可见、2025-06 列表为空；模型返回 `category:"其他"` + `suggestNewCategory:"运动健身"` 仍返回建议；真实大模型模式 E2E（本地 OpenAI 兼容桩）验证首屏「大模型识别 · 服务器默认」、一键保存后记录在账单可见、自动新建分类并保存、收入入账。 |
+| AC-20 | 「微信 午饭 15」「支付宝 打车 12.5」「花呗 买书 45」等在规则桩与真实模型（含模型缺失 / 非法渠道时按原文兜底）下返回正确 `paymentChannel` 且未提到时为 `null`；交易创建 / 编辑 / 列表 `?channel=` / `?channel=none` 筛选 / 导入导出 CSV 支付方式列正确，非法渠道 400，默认未记录；`GET /api/stats` 的 `byChannel` 金额 / 笔数 / 占比正确且用户隔离；旧库升级自动补 `payment_channel` 列且历史记录保持空串；默认 E2E 与真实大模型 E2E 覆盖渠道自动回填、行内徽标、筛选与统计分布。 |
 
 ---
 
@@ -456,3 +468,4 @@ users 1 ──< ai_calls
 | v1.5 | 2026-12-20 | 扩展 FR-14 AI 记账助手模式徽标 / 「识别并保存」与 AC-17（提交 287b35b） |
 | v1.5.1 | 2026-12-20 | 修复本地规则将「收入」误判为支出：新增 FR-15 通用收入表达、AC-18（提交 f26c67c） |
 | v1.5.2 | 2026-12-20 | 修复真实大模型编造过期日期导致账目落入旧月份：新增 FR-16 日期纠偏 / 分类建议补齐 / 跨月跳转、AC-19，新增真实大模型模式 E2E；全量 20 文件 127 项 + LLM E2E 2 条（提交 2597e3b） |
+| v1.6.0 | 2026-12-24 | 扩展 FR-17 支付渠道（微信 / 支付宝等）关键词识别、手动选择、筛选、CSV 列、统计分布与 AC-20；迁移 004；全量 21 文件 135 项 + LLM E2E 3 条（提交 62e6d9a） |

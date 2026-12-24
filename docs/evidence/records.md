@@ -9,7 +9,7 @@
 | 图号 | 文件名 | 内容要求 | 状态 |
 |---|---|---|---|
 | 图 4-1 | `fig4-1-git-log.png` | Git 提交历史（小步提交、先测后改）：`git log --oneline --graph` 或 GitHub Commits 页面，能看到 `test: ... (red)` → `feat: ...` 交替 | ☐ 待截 |
-| 图 5-1 | `fig5-1-tests-pass.png` | 本地 `npm test` 全部通过：能看到命令、`Test Files 20 passed`、`Tests 127 passed`（当前实际输出；截图时以当时真实输出为准） | ☐ 待截 |
+| 图 5-1 | `fig5-1-tests-pass.png` | 本地 `npm test` 全部通过：能看到命令、`Test Files 21 passed`、`Tests 135 passed`（当前实际输出；截图时以当时真实输出为准） | ☐ 待截 |
 | 图 6-1 | `fig6-1-home.png` | 线上系统首页（含浏览器地址栏公网 URL `http://<IP>:3000/...`）与页面实际内容 | ☐ 待线上部署后截 |
 | 图 6-2 | `fig6-2-health.png` | 线上 `/health` 返回 `{"status":"ok","db":"ok"}`（浏览器或 curl 均可） | ☐ 待线上部署后截 |
 | 图 7-1 | `fig7-1-ci-success.png` | GitHub Actions 成功运行：工作流名、`quality` 全部绿色步骤、`deploy` 步骤均通过 | ☐ 待首次部署后截 |
