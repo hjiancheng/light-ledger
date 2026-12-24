@@ -158,6 +158,28 @@ describe('AI 一句话记账 —— 规则桩模式（LLM_MOCK=1）', () => {
   });
 });
 
+describe('AI 一句话记账 —— 支付方式识别（规则桩）', () => {
+  it('规则桩从一句话里识别微信 / 支付宝 / 花呗等渠道；没提到时为 null', async () => {
+    const u = await setupUser('ai-pay1@example.com');
+    const cases: Array<[string, string | null, string]> = [
+      ['微信 午饭 15', 'wechat', '餐饮'],
+      ['微信支付 奶茶 9', 'wechat', '餐饮'],
+      ['支付宝 打车 12.5', 'alipay', '交通'],
+      ['花呗 买书 45', 'alipay', '学习'],
+      ['校园卡 食堂 12', 'campus', '餐饮'],
+      ['现金 理发 35', 'cash', '其他'],
+      ['午饭 15', null, '餐饮'],
+    ];
+    for (const [text, channel, category] of cases) {
+      const res = await api('POST', '/api/ai/parse', { cookie: u.cookie, body: { text } });
+      expect(res.status, text).toBe(200);
+      expect(res.json?.ok, text).toBe(true);
+      expect(res.json?.draft.paymentChannel, text).toBe(channel);
+      expect(res.json?.draft.categoryName, text).toBe(category);
+    }
+  });
+});
+
 describe('AI 一句话记账 —— 真实接口调用与失败/超时兜底', () => {
   it('成功：向上游发送模型请求（Bearer Key 只在服务端），解析 JSON 为草稿，响应不泄露 Key', async () => {
     stub = await startStub((_req, res) => {
@@ -364,5 +386,80 @@ describe('AI 一句话记账 —— 真实接口调用与失败/超时兜底', (
     expect(monthList.json?.data[0].note).toBe('午饭');
     const staleList = await api('GET', '/api/transactions?month=2025-06', { cookie: u.cookie });
     expect(staleList.json?.pagination.total).toBe(0);
+  });
+
+  it('真实模型：读取模型返回的 paymentChannel；缺失或非法时按原文关键词兜底识别', async () => {
+    stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        chatResponse(
+          JSON.stringify({
+            type: 'expense',
+            amount: '20',
+            category: '餐饮',
+            occurredAt: todayInShanghai(),
+            note: '午饭',
+            confidence: 0.93,
+            paymentChannel: 'alipay',
+          }),
+        ),
+      );
+    });
+    await enableRealLlmMode(stub.url, 1000);
+    const u = await setupUser('ai-pay2@example.com');
+    const res = await api('POST', '/api/ai/parse', { cookie: u.cookie, body: { text: '支付宝 午饭 20' } });
+    expect(res.status).toBe(200);
+    expect(res.json?.ok).toBe(true);
+    expect(res.json?.draft.paymentChannel).toBe('alipay');
+    const upstream = JSON.parse(stub.calls[0]!.body) as { messages: Array<{ role: string; content: string }> };
+    const userMsg = upstream.messages.find((m) => m.role === 'user')?.content ?? '';
+    expect(userMsg).toContain('可选支付方式');
+    expect(userMsg).toContain('微信支付');
+
+    // 模型返回非法渠道 + 空渠道：按原文关键词兜底（微信 → wechat；没提到 → null）
+    await stub.close();
+    stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        chatResponse(
+          JSON.stringify({
+            type: 'expense',
+            amount: '15',
+            category: '餐饮',
+            occurredAt: todayInShanghai(),
+            note: '午饭',
+            confidence: 0.95,
+            paymentChannel: 'paypal',
+          }),
+        ),
+      );
+    });
+    await enableRealLlmMode(stub.url, 1000);
+    const u2 = await setupUser('ai-pay3@example.com');
+    const fallback = await api('POST', '/api/ai/parse', { cookie: u2.cookie, body: { text: '微信 午饭 15' } });
+    expect(fallback.json?.ok).toBe(true);
+    expect(fallback.json?.draft.paymentChannel).toBe('wechat');
+
+    await stub.close();
+    stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        chatResponse(
+          JSON.stringify({
+            type: 'expense',
+            amount: '15',
+            category: '餐饮',
+            occurredAt: todayInShanghai(),
+            note: '午饭',
+            confidence: 0.95,
+          }),
+        ),
+      );
+    });
+    await enableRealLlmMode(stub.url, 1000);
+    const u3 = await setupUser('ai-pay4@example.com');
+    const none = await api('POST', '/api/ai/parse', { cookie: u3.cookie, body: { text: '午饭 15' } });
+    expect(none.json?.ok).toBe(true);
+    expect(none.json?.draft.paymentChannel).toBeNull();
   });
 });

@@ -26,6 +26,8 @@ test.describe('轻记端到端冒烟', () => {
     await page.goto('/stats');
     await expect(page.getByRole('heading', { name: '统计与预算' })).toBeVisible();
     await expect(page.getByText('AI 账单分析')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '支付方式分布' })).toBeVisible();
+    await expect(page.getByText('微信支付').first()).toBeVisible();
     await expect(page.getByText('当前为本地规则分析模式', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('link', { name: '模型设置' })).toBeVisible();
     await expect(page.getByText('财务健康度')).toBeVisible({ timeout: 15_000 });
@@ -83,7 +85,7 @@ test.describe('轻记端到端冒烟', () => {
     await page.goto('/add');
     await expect(page.getByText('本地规则识别', { exact: true })).toBeVisible();
 
-    await page.getByLabel('一句话快记输入框').fill('昨天 奶茶 9');
+    await page.getByLabel('一句话快记输入框').fill('微信 昨天 奶茶 9');
     await page.getByRole('button', { name: '识别并保存' }).click();
 
     await expect(page).toHaveURL(/\/transactions$/);
@@ -91,6 +93,7 @@ test.describe('轻记端到端冒烟', () => {
     await expect(row).toBeVisible();
     await expect(row).toContainText('餐饮');
     await expect(row).toContainText('-¥9.00');
+    await expect(row.getByText('微信支付', { exact: true })).toBeVisible();
   });
 
   test('设置页：保存 Key → 暂停大模型调用 → 重新开启 → 清除 Key', async ({ page }) => {

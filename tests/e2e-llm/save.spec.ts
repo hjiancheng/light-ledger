@@ -78,4 +78,42 @@ test.describe("真实大模型模式（本地桩）记账闭环", () => {
     await expect(incomeRow).toContainText("+¥30.00");
     await expect(incomeRow).toContainText(todayShanghai());
   });
+
+  test("真实模型返回 paymentChannel=alipay → 保存后行显示支付宝徽标，可按支付方式筛选并在统计页看到分布", async ({
+    page,
+  }) => {
+    await loginAsDemo(page);
+    await page.goto("/add");
+    await expect(
+      page.getByText("大模型识别 · 服务器默认", { exact: true }),
+    ).toBeVisible();
+
+    await page.getByLabel("一句话快记输入框").fill("支付宝 午饭 18");
+    await page.getByRole("button", { name: "识别并保存" }).click();
+
+    await expect(page).toHaveURL(/\/transactions$/);
+    const row = page.locator("li").filter({ hasText: "支付宝 午饭" }).first();
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("餐饮");
+    await expect(row).toContainText("-¥18.00");
+    await expect(row.getByText("支付宝", { exact: true })).toBeVisible();
+    await expect(row).toContainText(todayShanghai());
+
+    // 账单页按支付方式筛选：选支付宝只剩支付宝渠道的记录
+    await page.getByLabel("按支付方式筛选").selectOption("alipay");
+    await expect(page.locator("li")).toHaveCount(2); // 种子里的支付宝地铁 + 新记的支付宝午饭
+    await expect(
+      page.locator("li").filter({ hasText: "支付宝 午饭" }).first(),
+    ).toContainText("支付宝");
+    await expect(
+      page.locator("li").filter({ hasText: "食堂午饭" }),
+    ).toHaveCount(0);
+
+    await page.goto("/stats");
+    await expect(
+      page.getByRole("heading", { name: "支付方式分布" }),
+    ).toBeVisible();
+    await expect(page.getByText("支付宝").first()).toBeVisible();
+    await expect(page.getByText("校园卡").first()).toBeVisible();
+  });
 });

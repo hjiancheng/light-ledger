@@ -9,6 +9,7 @@ import { hashPassword } from "../src/lib/auth";
 import { closeAllDbs, openDb } from "../src/lib/db";
 import { insertDefaultCategories } from "../src/lib/default-categories";
 import { todayInShanghai } from "../src/lib/dates";
+import type { PaymentChannelId } from "../src/lib/payment-channels";
 
 const DEMO_EMAIL = (process.env.SEED_DEMO_EMAIL ?? "demo@qingji.app")
   .trim()
@@ -24,6 +25,8 @@ interface SampleTx {
   amountCents: number;
   note: string;
   daysAgo: number;
+  /** 支付渠道；收入未记录留空 */
+  paymentChannel: PaymentChannelId | "";
 }
 
 /** 当月示例数据；日期按 Asia/Shanghai 计算，不会落到下月 */
@@ -35,6 +38,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
     amountCents: 200000,
     note: "本月生活费",
     daysAgo: 9,
+    paymentChannel: "",
   },
   {
     category: "餐饮",
@@ -43,6 +47,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
     amountCents: 1500,
     note: "食堂午饭",
     daysAgo: 1,
+    paymentChannel: "wechat",
   },
   {
     category: "交通",
@@ -51,6 +56,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
     amountCents: 400,
     note: "地铁",
     daysAgo: 1,
+    paymentChannel: "alipay",
   },
   {
     category: "餐饮",
@@ -59,6 +65,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
     amountCents: 1300,
     note: "奶茶",
     daysAgo: 2,
+    paymentChannel: "wechat",
   },
   {
     category: "学习",
@@ -67,6 +74,7 @@ const SAMPLE_TRANSACTIONS: SampleTx[] = [
     amountCents: 5800,
     note: "教材",
     daysAgo: 5,
+    paymentChannel: "campus",
   },
 ];
 
@@ -113,8 +121,8 @@ function main(): void {
       "SELECT id FROM categories WHERE user_id = ? AND type = ? AND (system_key = ? OR name = ?) ORDER BY (system_key = ?) DESC, id ASC LIMIT 1",
     );
     const insertTx = db.prepare(
-      `INSERT INTO transactions (user_id, category_id, type, amount_cents, note, occurred_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transactions (user_id, category_id, type, amount_cents, note, payment_channel, occurred_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
 
     const insertSamples = db.transaction(() => {
@@ -133,6 +141,7 @@ function main(): void {
           item.type,
           item.amountCents,
           item.note,
+          item.paymentChannel,
           dateOf(item.daysAgo),
         );
       }

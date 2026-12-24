@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildTransactionsCsv, escapeCsvField, sanitizeCsvText } from '@/lib/csv';
 
 const rows = [
-  { occurredAt: '2026-12-05', type: 'expense' as const, categoryName: '餐饮', amountCents: 1555, note: '午饭' },
-  { occurredAt: '2026-12-01', type: 'income' as const, categoryName: '生活费', amountCents: 150000, note: '' },
+  { occurredAt: '2026-12-05', type: 'expense' as const, categoryName: '餐饮', amountCents: 1555, note: '午饭', paymentChannel: 'wechat' as const },
+  { occurredAt: '2026-12-01', type: 'income' as const, categoryName: '生活费', amountCents: 150000, note: '', paymentChannel: '' as const },
 ];
 
 describe('CSV 导出工具（FR-6）', () => {
@@ -11,12 +11,12 @@ describe('CSV 导出工具（FR-6）', () => {
     const csv = buildTransactionsCsv(rows);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     const lines = csv.slice(1).split('\r\n');
-    expect(lines[0]).toBe('日期,类型,分类,金额(元),备注');
-    expect(lines[1]).toBe('2026-12-05,支出,餐饮,15.55,午饭');
-    expect(lines[2]).toBe('2026-12-01,收入,生活费,1500.00,');
+    expect(lines[0]).toBe('日期,类型,分类,支付方式,金额(元),备注');
+    expect(lines[1]).toBe('2026-12-05,支出,餐饮,微信支付,15.55,午饭');
+    expect(lines[2]).toBe('2026-12-01,收入,生活费,未记录,1500.00,');
     expect(csv.endsWith('\r\n')).toBe(true);
     // 无数据时仍包含表头
-    expect(buildTransactionsCsv([]).slice(1)).toBe('日期,类型,分类,金额(元),备注\r\n');
+    expect(buildTransactionsCsv([]).slice(1)).toBe('日期,类型,分类,支付方式,金额(元),备注\r\n');
   });
 
   it('逗号、双引号、换行字段按 CSV 规则转义', () => {

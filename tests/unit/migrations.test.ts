@@ -24,14 +24,19 @@ describe('数据库迁移版本表与旧库升级', () => {
   it('全新库：migrate 按顺序记录全部迁移，第二次全部跳过', () => {
     const db = openDb(path.join(tempDir(), 'fresh.sqlite'));
     const first = runSqlMigrations(db, MIGRATIONS_DIR);
-    expect(first.applied).toEqual(['001_init.sql', '002_user_ai_settings.sql', '003_category_system_key_and_ai_toggle.sql']);
+    expect(first.applied).toEqual([
+      '001_init.sql',
+      '002_user_ai_settings.sql',
+      '003_category_system_key_and_ai_toggle.sql',
+      '004_payment_channel.sql',
+    ]);
     expect(first.skipped).toEqual([]);
     expect(listAppliedMigrations(db)).toEqual(first.applied);
 
     const second = runSqlMigrations(db, MIGRATIONS_DIR);
     expect(second.applied).toEqual([]);
     expect(second.skipped).toEqual(first.applied);
-    expect(listAppliedMigrations(db)).toHaveLength(3);
+    expect(listAppliedMigrations(db)).toHaveLength(4);
   });
 
   it('旧库（无 system_key / enabled 列）：openDb 自动补列并回填默认分类标识、迁移只记录一次', () => {
@@ -47,6 +52,10 @@ describe('数据库迁移版本表与旧库升级', () => {
     insertCat.run('其他', 'expense', 1);
     insertCat.run('生活费', 'income', 1);
     insertCat.run('宠物', 'expense', 0);
+    // 旧库（还没有 payment_channel 列）里已有一笔历史交易，升级后应默认未记录且不改写内容
+    legacy.prepare(
+      "INSERT INTO transactions (user_id, category_id, type, amount_cents, note, occurred_at) VALUES (1, 1, 'expense', 1500, '旧账单', '2026-11-01')",
+    ).run();
     legacy.prepare(
       "INSERT INTO user_ai_settings (user_id, provider, base_url, model, api_key_ciphertext, api_key_last4) VALUES (1, 'deepseek', 'https://api.deepseek.com', 'deepseek-chat', 'v1.old.cipher', 'abcd')",
     ).run();
@@ -57,8 +66,17 @@ describe('数据库迁移版本表与旧库升级', () => {
     expect(legacyCols).not.toContain('system_key');
     before.close();
 
+    const legacyTxBefore = new DatabaseSync(legacyPath);
+    const legacyTxCols = (legacyTxBefore.prepare('PRAGMA table_info(transactions)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(legacyTxCols).not.toContain('payment_channel');
+    legacyTxBefore.close();
+
     const db = openDb(legacyPath);
     const catCols = (db.prepare('PRAGMA table_info(categories)').all() as Array<{ name: string }>).map((c) => c.name);
+    const txCols = (db.prepare('PRAGMA table_info(transactions)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(txCols).toContain('payment_channel');
+    const oldTx = db.prepare("SELECT note, payment_channel FROM transactions WHERE note = '旧账单'").get() as { note: string; payment_channel: string };
+    expect(oldTx).toEqual({ note: '旧账单', payment_channel: '' });
     const aiCols = (db.prepare('PRAGMA table_info(user_ai_settings)').all() as Array<{ name: string }>).map((c) => c.name);
     expect(catCols).toContain('system_key');
     expect(aiCols).toContain('enabled');
@@ -80,8 +98,13 @@ describe('数据库迁移版本表与旧库升级', () => {
 
     const migrated = runSqlMigrations(db, MIGRATIONS_DIR);
     // 001/002 幂等可重复执行，003 回填/索引可重复执行；旧库此前无版本记录，因此三个文件被记录一次
-    expect(migrated.applied).toEqual(['001_init.sql', '002_user_ai_settings.sql', '003_category_system_key_and_ai_toggle.sql']);
+    expect(migrated.applied).toEqual([
+      '001_init.sql',
+      '002_user_ai_settings.sql',
+      '003_category_system_key_and_ai_toggle.sql',
+      '004_payment_channel.sql',
+    ]);
     expect(runSqlMigrations(db, MIGRATIONS_DIR).applied).toEqual([]);
-    expect(listAppliedMigrations(db)).toHaveLength(3);
+    expect(listAppliedMigrations(db)).toHaveLength(4);
   });
 });

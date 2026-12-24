@@ -25,6 +25,30 @@ function shiftDate(dateStr, days) {
 
 function draftFor(text) {
   const today = shanghaiToday();
+  if (text.includes("支付宝")) {
+    return {
+      type: "expense",
+      amount: "18",
+      category: "餐饮",
+      suggestNewCategory: "",
+      occurredAt: "2025-06-11",
+      note: "支付宝 午饭",
+      confidence: 0.93,
+      paymentChannel: "alipay",
+    };
+  }
+  if (text.includes("微信")) {
+    return {
+      type: "expense",
+      amount: "15",
+      category: "餐饮",
+      suggestNewCategory: "",
+      occurredAt: "2025-06-11",
+      note: "微信 午饭",
+      confidence: 0.94,
+      paymentChannel: "wechat",
+    };
+  }
   if (text.includes("健身")) {
     return {
       type: "expense",

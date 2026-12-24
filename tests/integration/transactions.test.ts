@@ -93,6 +93,84 @@ describe('分类管理（FR-3）', () => {
 });
 
 describe('交易记录 CRUD 与校验（FR-2）', () => {
+  it('支付方式：创建 / 编辑 / 列表筛选 / 未记录筛选 / 非法值 400，默认未记录', async () => {
+    const { cookie } = await registerUser('tx-pay@example.com');
+    const cats = await getCategories(cookie);
+    const food = cats.find((c) => c.name === '餐饮' && c.type === 'expense')!;
+    const transport = cats.find((c) => c.name === '交通' && c.type === 'expense')!;
+
+    const noChannel = await createTx(cookie, {
+      type: 'expense',
+      amount: '10',
+      categoryId: food.id,
+      note: '未写支付方式',
+      occurredAt: '2026-12-02',
+    });
+    expect(noChannel.status).toBe(201);
+    expect(noChannel.json?.data.paymentChannel).toBe('');
+
+    const wechat = await createTx(cookie, {
+      type: 'expense',
+      amount: '15',
+      categoryId: food.id,
+      note: '微信午饭',
+      occurredAt: '2026-12-03',
+      paymentChannel: 'wechat',
+    });
+    expect(wechat.status).toBe(201);
+    expect(wechat.json?.data.paymentChannel).toBe('wechat');
+
+    const alipay = await createTx(cookie, {
+      type: 'expense',
+      amount: '4',
+      categoryId: transport.id,
+      note: '支付宝地铁',
+      occurredAt: '2026-12-04',
+      paymentChannel: 'alipay',
+    });
+    expect(alipay.status).toBe(201);
+
+    const bad = await createTx(cookie, {
+      type: 'expense',
+      amount: '8',
+      categoryId: food.id,
+      note: '非法渠道',
+      occurredAt: '2026-12-04',
+      paymentChannel: 'paypal',
+    });
+    expect(bad.status).toBe(400);
+
+    // 列表筛选：按渠道 / 未记录 / 非法参数
+    const onlyWechat = await api('GET', '/api/transactions?month=2026-12&channel=wechat', { cookie });
+    expect(onlyWechat.status).toBe(200);
+    expect(onlyWechat.json?.data).toHaveLength(1);
+    expect(onlyWechat.json?.data[0].note).toBe('微信午饭');
+    expect(onlyWechat.json?.summary.expenseCents).toBe(1500);
+
+    const onlyNone = await api('GET', '/api/transactions?month=2026-12&channel=none', { cookie });
+    expect(onlyNone.json?.data).toHaveLength(1);
+    expect(onlyNone.json?.data[0].note).toBe('未写支付方式');
+
+    const badFilter = await api('GET', '/api/transactions?month=2026-12&channel=paypal', { cookie });
+    expect(badFilter.status).toBe(400);
+
+    // 编辑：可补记支付方式，也可清空为未记录；不传 paymentChannel 时保持原值
+    const id = wechat.json!.data.id as number;
+    const patched = await api('PATCH', `/api/transactions/${id}`, { cookie, body: { paymentChannel: 'cash' } });
+    expect(patched.status).toBe(200);
+    expect(patched.json?.data.paymentChannel).toBe('cash');
+
+    const patchedOther = await api('PATCH', `/api/transactions/${id}`, { cookie, body: { note: '改备注不动支付方式' } });
+    expect(patchedOther.json?.data.paymentChannel).toBe('cash');
+
+    const cleared = await api('PATCH', `/api/transactions/${id}`, { cookie, body: { paymentChannel: '' } });
+    expect(cleared.status).toBe(200);
+    expect(cleared.json?.data.paymentChannel).toBe('');
+
+    const badPatch = await api('PATCH', `/api/transactions/${id}`, { cookie, body: { paymentChannel: 'unknown' } });
+    expect(badPatch.status).toBe(400);
+  });
+
   it('创建支出与收入，金额以分存储，列表与汇总正确', async () => {
     const { cookie } = await registerUser('tx1@example.com');
     const cats = await getCategories(cookie);

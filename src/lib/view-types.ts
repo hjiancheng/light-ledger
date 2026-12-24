@@ -1,3 +1,5 @@
+import type { PaymentChannelId } from './payment-channels';
+
 export interface CategoryView {
   id: number;
   name: string;
@@ -13,6 +15,8 @@ export interface TxView {
   amountCents: number;
   category: { id: number; name: string };
   note: string;
+  /** 支付渠道 id；空字符串表示未记录 */
+  paymentChannel: PaymentChannelId | '';
   occurredAt: string;
   createdAt: string;
 }
@@ -45,6 +49,14 @@ export interface StatsResponse {
   expenseCents: number;
   netCents: number;
   byCategory: Array<{ categoryId: number; name: string; amountCents: number; percent: number }>;
+  /** 当月支出按支付渠道汇总（含未记录）；空月份为空数组 */
+  byChannel: Array<{
+    channel: PaymentChannelId | '';
+    label: string;
+    amountCents: number;
+    count: number;
+    percent: number;
+  }>;
   daily: Array<{ date: string; expenseCents: number }>;
 }
 
@@ -56,6 +68,8 @@ export interface AiDraft {
   occurredAt: string;
   note: string;
   confidence: number;
+  /** 识别到的支付渠道（微信 / 支付宝等）；null 表示未提到 */
+  paymentChannel: PaymentChannelId | null;
   /** 现有分类都不贴切时，AI 建议新建的分类（用户确认后才会创建） */
   suggestedCategory?: { name: string; type: 'expense' | 'income' };
 }

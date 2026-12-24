@@ -25,7 +25,14 @@ async function setupUser(email: string) {
 
 async function addTx(
   cookie: string,
-  body: { type: 'expense' | 'income'; amount: string; categoryId: number; occurredAt: string; note?: string },
+  body: {
+    type: 'expense' | 'income';
+    amount: string;
+    categoryId: number;
+    occurredAt: string;
+    note?: string;
+    paymentChannel?: string;
+  },
 ): Promise<void> {
   const res = await api('POST', '/api/transactions', { cookie, body });
   if (res.status !== 201) throw new Error(`create tx failed: ${res.status} ${res.text}`);
@@ -41,6 +48,7 @@ describe('统计报表（FR-5）', () => {
     expect(res.json?.expenseCents).toBe(0);
     expect(res.json?.netCents).toBe(0);
     expect(res.json?.byCategory).toEqual([]);
+    expect(res.json?.byChannel).toEqual([]);
     const daily = res.json?.daily as Array<{ date: string; expenseCents: number }>;
     expect(daily).toHaveLength(31);
     expect(daily[0]).toEqual({ date: '2026-12-01', expenseCents: 0 });
@@ -55,9 +63,9 @@ describe('统计报表（FR-5）', () => {
   it('有数据月份：收入/支出/结余、分类占比（降序）与每日趋势精确到分', async () => {
     const u = await setupUser('stat2@example.com');
     await addTx(u.cookie, { type: 'income', amount: '1500', categoryId: u.income.id, occurredAt: '2026-12-01', note: '生活费' });
-    await addTx(u.cookie, { type: 'expense', amount: '15', categoryId: u.food.id, occurredAt: '2026-12-05', note: '午饭' });
-    await addTx(u.cookie, { type: 'expense', amount: '4', categoryId: u.transport.id, occurredAt: '2026-12-05', note: '地铁' });
-    await addTx(u.cookie, { type: 'expense', amount: '30', categoryId: u.food.id, occurredAt: '2026-12-07', note: '聚餐' });
+    await addTx(u.cookie, { type: 'expense', amount: '15', categoryId: u.food.id, occurredAt: '2026-12-05', note: '午饭', paymentChannel: 'wechat' });
+    await addTx(u.cookie, { type: 'expense', amount: '4', categoryId: u.transport.id, occurredAt: '2026-12-05', note: '地铁', paymentChannel: 'alipay' });
+    await addTx(u.cookie, { type: 'expense', amount: '30', categoryId: u.food.id, occurredAt: '2026-12-07', note: '聚餐', paymentChannel: 'alipay' });
     // 上月交易不计入
     await addTx(u.cookie, { type: 'expense', amount: '100', categoryId: u.fun.id, occurredAt: '2026-11-30', note: '上月电影' });
 
@@ -76,6 +84,18 @@ describe('统计报表（FR-5）', () => {
     expect(byCategory).toHaveLength(2);
     expect(byCategory[0]).toMatchObject({ categoryId: u.food.id, name: '餐饮', amountCents: 4500, percent: 91.8 });
     expect(byCategory[1]).toMatchObject({ categoryId: u.transport.id, name: '交通', amountCents: 400, percent: 8.2 });
+
+    const byChannel = res.json?.byChannel as Array<{
+      channel: string;
+      label: string;
+      amountCents: number;
+      count: number;
+      percent: number;
+    }>;
+    expect(byChannel).toHaveLength(2);
+    expect(byChannel[0]).toEqual({ channel: 'alipay', label: '支付宝', amountCents: 3400, count: 2, percent: 69.4 });
+    expect(byChannel[1]).toEqual({ channel: 'wechat', label: '微信支付', amountCents: 1500, count: 1, percent: 30.6 });
+    expect(byChannel.reduce((sum, item) => sum + item.amountCents, 0)).toBe(4900);
 
     const daily = res.json?.daily as Array<{ date: string; expenseCents: number }>;
     expect(daily).toHaveLength(31);
@@ -105,7 +125,7 @@ describe('统计报表（FR-5）', () => {
 describe('CSV 导出接口（FR-6）', () => {
   it('带 BOM 与正确响应头，按筛选导出全部匹配记录并防护公式注入', async () => {
     const u = await setupUser('exp1@example.com');
-    await addTx(u.cookie, { type: 'expense', amount: '15.5', categoryId: u.food.id, occurredAt: '2026-12-05', note: '午饭' });
+    await addTx(u.cookie, { type: 'expense', amount: '15.5', categoryId: u.food.id, occurredAt: '2026-12-05', note: '午饭', paymentChannel: 'wechat' });
     await addTx(u.cookie, { type: 'income', amount: '1500', categoryId: u.income.id, occurredAt: '2026-12-01', note: '生活费' });
     await addTx(u.cookie, { type: 'expense', amount: '20', categoryId: u.food.id, occurredAt: '2026-12-08', note: '=1+1' });
     await addTx(u.cookie, { type: 'expense', amount: '30', categoryId: u.transport.id, occurredAt: '2026-12-09', note: '100% 完成' });
@@ -121,10 +141,10 @@ describe('CSV 导出接口（FR-6）', () => {
     expect(bodyWithBom.charCodeAt(0)).toBe(0xfeff);
     const body = res.text;
     const lines = body.split('\r\n').filter(Boolean);
-    expect(lines[0]).toBe('日期,类型,分类,金额(元),备注');
+    expect(lines[0]).toBe('日期,类型,分类,支付方式,金额(元),备注');
     expect(lines).toHaveLength(5); // 表头 + 4 条
-    expect(body).toContain('2026-12-05,支出,餐饮,15.50,午饭');
-    expect(body).toContain('2026-12-01,收入,生活费,1500.00,生活费');
+    expect(body).toContain('2026-12-05,支出,餐饮,微信支付,15.50,午饭');
+    expect(body).toContain('2026-12-01,收入,生活费,未记录,1500.00,生活费');
     expect(body).toContain("'=1+1");
     expect(body).not.toContain('上月');
 
@@ -132,6 +152,12 @@ describe('CSV 导出接口（FR-6）', () => {
     const expLines = expenseOnly.text.slice(1).split('\r\n').filter(Boolean);
     expect(expLines).toHaveLength(4);
     expect(expenseOnly.text).not.toContain('生活费');
+
+    const wechatOnly = await api('GET', '/api/export/transactions?month=2026-12&channel=wechat', { cookie: u.cookie });
+    expect(wechatOnly.status).toBe(200);
+    const wechatLines = wechatOnly.text.slice(1).split('\r\n').filter(Boolean);
+    expect(wechatLines).toHaveLength(2);
+    expect(wechatLines[1]).toBe('2026-12-05,支出,餐饮,微信支付,15.50,午饭');
 
     const all = await api('GET', '/api/export/transactions', { cookie: u.cookie });
     expect(all.headers.get('content-disposition')).toBe('attachment; filename="light-ledger-all.csv"');

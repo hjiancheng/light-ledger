@@ -2,6 +2,7 @@ import { buildTransactionsCsv } from '../csv';
 import { datesOfMonth, isValidMonthStr } from '../dates';
 import { badRequest, jsonResponse, unauthorized } from '../http';
 import { parseTxFilters, txFilterSql } from '../tx-query';
+import { paymentChannelLabel, type PaymentChannelId } from '../payment-channels';
 import type { Ctx, RouteDef } from './types';
 
 function uidOf(ctx: Ctx): number {
@@ -55,6 +56,24 @@ export const statsRoutes: RouteDef[] = [
         percent: totals.expense === 0 ? 0 : Math.round((row.amountCents / totals.expense) * 1000) / 10,
       }));
 
+      const byChannelRows = ctx.db
+        .prepare(
+          `SELECT t.payment_channel AS channel, SUM(t.amount_cents) AS amountCents, COUNT(*) AS count
+           FROM transactions t
+           WHERE t.user_id = ? AND t.type = 'expense' AND substr(t.occurred_at, 1, 7) = ?
+           GROUP BY t.payment_channel
+           ORDER BY amountCents DESC, t.payment_channel ASC`,
+        )
+        .all(userId, month) as Array<{ channel: string; amountCents: number; count: number }>;
+
+      const byChannel = byChannelRows.map((row) => ({
+        channel: (row.channel || '') as PaymentChannelId | '',
+        label: paymentChannelLabel(row.channel),
+        amountCents: row.amountCents,
+        count: row.count,
+        percent: totals.expense === 0 ? 0 : Math.round((row.amountCents / totals.expense) * 1000) / 10,
+      }));
+
       const dailyRows = ctx.db
         .prepare(
           `SELECT occurred_at AS date, COALESCE(SUM(amount_cents), 0) AS expenseCents
@@ -75,6 +94,7 @@ export const statsRoutes: RouteDef[] = [
         expenseCents: totals.expense,
         netCents: totals.income - totals.expense,
         byCategory,
+        byChannel,
         daily,
       });
     },
@@ -90,7 +110,7 @@ export const statsRoutes: RouteDef[] = [
       const rows = ctx.db
         .prepare(
           `SELECT t.occurred_at AS occurredAt, t.type AS type, c.name AS categoryName,
-                  t.amount_cents AS amountCents, t.note AS note
+                  t.amount_cents AS amountCents, t.note AS note, t.payment_channel AS paymentChannel
            FROM transactions t JOIN categories c ON c.id = t.category_id
            WHERE ${whereSql}
            ORDER BY t.occurred_at DESC, t.id DESC`,
@@ -101,6 +121,7 @@ export const statsRoutes: RouteDef[] = [
         categoryName: string;
         amountCents: number;
         note: string;
+        paymentChannel: PaymentChannelId | '';
       }>;
 
       const csv = buildTransactionsCsv(rows);

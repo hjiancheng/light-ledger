@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import BudgetBar from '@/components/BudgetBar';
 import { apiFetch } from '@/lib/api-client';
 import { centsToPlain, formatMoney } from '@/lib/money';
+import { PAYMENT_CHANNELS, paymentChannelLabel, type PaymentChannelId } from '@/lib/payment-channels';
 import type {
   BudgetItem,
   BudgetListResponse,
@@ -20,6 +21,7 @@ export default function TransactionsClient({ today }: { today: string }) {
   const [month, setMonth] = useState(defaultMonth);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [channelFilter, setChannelFilter] = useState('');
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -48,6 +50,7 @@ export default function TransactionsClient({ today }: { today: string }) {
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editDate, setEditDate] = useState('');
   const [editNote, setEditNote] = useState('');
+  const [editPaymentChannel, setEditPaymentChannel] = useState<PaymentChannelId | ''>('');
   const [editError, setEditError] = useState('');
   const [editBusy, setEditBusy] = useState(false);
 
@@ -75,6 +78,7 @@ export default function TransactionsClient({ today }: { today: string }) {
         const params = new URLSearchParams({ month, page: String(page), pageSize: '10' });
         if (typeFilter) params.set('type', typeFilter);
         if (categoryFilter) params.set('categoryId', categoryFilter);
+        if (channelFilter) params.set('channel', channelFilter);
         if (q) params.set('q', q);
         const [listRes, budgetRes] = await Promise.all([
           apiFetch<TxListResponse>(`/api/transactions?${params.toString()}`),
@@ -93,7 +97,7 @@ export default function TransactionsClient({ today }: { today: string }) {
     return () => {
       cancelled = true;
     };
-  }, [month, typeFilter, categoryFilter, q, page, refreshKey]);
+  }, [month, typeFilter, categoryFilter, channelFilter, q, page, refreshKey]);
 
   const totalBudget = budgets.find((b) => b.categoryId === null) ?? null;
   const filterCategories = typeFilter ? categories.filter((c) => c.type === typeFilter) : categories;
@@ -117,6 +121,7 @@ export default function TransactionsClient({ today }: { today: string }) {
     setMonth(defaultMonth);
     setTypeFilter('');
     setCategoryFilter('');
+    setChannelFilter('');
     setQInput('');
     setQ('');
     setPage(1);
@@ -139,6 +144,7 @@ export default function TransactionsClient({ today }: { today: string }) {
     setEditCategoryId(String(tx.category.id));
     setEditDate(tx.occurredAt);
     setEditNote(tx.note);
+    setEditPaymentChannel(tx.paymentChannel ?? '');
     setEditError('');
   }
 
@@ -162,6 +168,7 @@ export default function TransactionsClient({ today }: { today: string }) {
           categoryId: Number(editCategoryId),
           occurredAt: editDate,
           note: editNote.trim(),
+          paymentChannel: editPaymentChannel,
         },
       });
       setEditing(null);
@@ -176,6 +183,7 @@ export default function TransactionsClient({ today }: { today: string }) {
   const exportParams = new URLSearchParams({ month });
   if (typeFilter) exportParams.set('type', typeFilter);
   if (categoryFilter) exportParams.set('categoryId', categoryFilter);
+  if (channelFilter) exportParams.set('channel', channelFilter);
   if (q) exportParams.set('q', q);
   const exportUrl = `/api/export/transactions?${exportParams.toString()}`;
 
@@ -268,6 +276,23 @@ export default function TransactionsClient({ today }: { today: string }) {
               </option>
             ))}
           </select>
+          <select
+            aria-label="按支付方式筛选"
+            value={channelFilter}
+            onChange={(event) => {
+              setChannelFilter(event.target.value);
+              setPage(1);
+            }}
+            className="input w-auto py-1.5 text-xs"
+          >
+            <option value="">全部支付方式</option>
+            {PAYMENT_CHANNELS.map((channel) => (
+              <option key={channel.id} value={channel.id}>
+                {channel.label}
+              </option>
+            ))}
+            <option value="none">未记录</option>
+          </select>
           <form onSubmit={handleSearch} className="flex min-w-[180px] flex-1 items-center gap-2">
             <input
               value={qInput}
@@ -315,7 +340,14 @@ export default function TransactionsClient({ today }: { today: string }) {
                       {tx.category.name}
                       {tx.note && <span className="ml-2 font-normal text-muted">{tx.note}</span>}
                     </p>
-                    <p className="num mt-0.5 text-xs text-muted">{tx.occurredAt}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                      <span className="num">{tx.occurredAt}</span>
+                      {tx.paymentChannel && (
+                        <span className="rounded-pill bg-subtle px-1.5 py-0.5 text-[10px] text-muted">
+                          {paymentChannelLabel(tx.paymentChannel)}
+                        </span>
+                      )}
+                    </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className={`num text-sm font-medium ${tx.type === 'income' ? 'text-brand' : 'text-ink'}`}>
@@ -434,6 +466,24 @@ export default function TransactionsClient({ today }: { today: string }) {
                       {cat.name}
                     </option>
                   ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="edit-payment-channel" className="label">
+                支付方式
+              </label>
+              <select
+                id="edit-payment-channel"
+                className="input"
+                value={editPaymentChannel}
+                onChange={(event) => setEditPaymentChannel(event.target.value as PaymentChannelId | '')}
+              >
+                <option value="">未记录</option>
+                {PAYMENT_CHANNELS.map((channel) => (
+                  <option key={channel.id} value={channel.id}>
+                    {channel.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="grid grid-cols-2 gap-3">

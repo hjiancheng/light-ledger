@@ -1,4 +1,5 @@
 import { centsToPlain } from './money';
+import { paymentChannelLabel, type PaymentChannelId } from './payment-channels';
 
 export interface CsvTxRow {
   occurredAt: string;
@@ -6,6 +7,8 @@ export interface CsvTxRow {
   categoryName: string;
   amountCents: number;
   note: string;
+  /** 支付渠道 id；缺省 / 空串导出为「未记录」 */
+  paymentChannel?: PaymentChannelId | '';
 }
 
 /** 公式注入防护：文本首字符为 = + - @ 或制表符/回车时前面加单引号 */
@@ -22,13 +25,14 @@ export function escapeCsvField(value: string): string {
 
 /** 生成带 UTF-8 BOM 的 CSV 文本（CRLF 行尾） */
 export function buildTransactionsCsv(rows: CsvTxRow[]): string {
-  const lines: string[] = ['日期,类型,分类,金额(元),备注'];
+  const lines: string[] = ['日期,类型,分类,支付方式,金额(元),备注'];
   for (const row of rows) {
     lines.push(
       [
         row.occurredAt,
         row.type === 'expense' ? '支出' : '收入',
         escapeCsvField(sanitizeCsvText(row.categoryName)),
+        escapeCsvField(paymentChannelLabel(row.paymentChannel)),
         centsToPlain(row.amountCents),
         escapeCsvField(sanitizeCsvText(row.note)),
       ].join(','),

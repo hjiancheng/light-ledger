@@ -4,6 +4,12 @@ import type { Db } from './db';
 import { AppError } from './http';
 import { extractAmountFromText, parseAmountToCents } from './money';
 import { getEffectiveLlmConfig } from './user-ai';
+import {
+  PAYMENT_CHANNELS,
+  detectPaymentChannel,
+  normalizePaymentChannel,
+  type PaymentChannelId,
+} from './payment-channels';
 
 export type LlmFallbackReason = 'timeout' | 'upstream_error' | 'invalid_output' | 'low_confidence';
 
@@ -28,6 +34,8 @@ export interface QuickDraft {
   occurredAt: string;
   note: string;
   confidence: number;
+  /** 识别到的支付渠道；null 表示未提到 */
+  paymentChannel: PaymentChannelId | null;
   /** 现有分类都不贴切时，AI 建议用户新建的分类（仅建议，不自动落库） */
   suggestedCategory?: SuggestedCategory;
 }
@@ -239,6 +247,7 @@ export function parseWithRules(
     occurredAt,
     note: trimmed.slice(0, 100),
     confidence,
+    paymentChannel: detectPaymentChannel(trimmed),
   };
   const safeSuggested = sanitizeSuggestedCategoryName(suggestedName);
   if (safeSuggested && !exactCategory(categories, type, safeSuggested)) {
@@ -331,6 +340,7 @@ export function normalizeLlmOutput(
     occurredAt,
     note,
     confidence: data.confidence,
+    paymentChannel: normalizePaymentChannel(data.paymentChannel) || detectPaymentChannel(text),
   };
   if (suggested) draft.suggestedCategory = suggested;
   return { ok: true, draft };
@@ -343,6 +353,7 @@ const SYSTEM_PROMPT = [
   'category(字符串，必须从给定分类列表里选，且 type 与分类类型一致；都不合适时填"其他")、',
   'suggestNewCategory(可选字符串，2~12 个字：仅当 category 填"其他"且存在更贴切的新分类名时填写，否则空字符串)、',
   'occurredAt(YYYY-MM-DD，时区 Asia/Shanghai；必须根据用户消息给出的"今天"日期计算，严禁凭记忆编造往年日期)、',
+  'paymentChannel(可选字符串：用户提到支付渠道时从给定渠道列表选，例如 wechat/alipay/campus/bank/cash/other；没提到就填空字符串)、',
   'note(字符串，<=100 字)、confidence(0~1 的数字，表示你对解析结果的把握)。',
   '如果无法确定金额或类型，把 confidence 设为 0.2。',
 ].join('');
@@ -368,6 +379,7 @@ export async function callLlmForDraft(
     `日期规则：用户没提日期就用 ${today}；说"昨天"用 ${yesterday}；说"前天"用 ${beforeYesterday}；`,
     '其它日期说法按今天换算；无法确定一律用今天，禁止编造年份。',
     `可选分类：${JSON.stringify(categoryOptions)}`,
+    `可选支付方式：${JSON.stringify(PAYMENT_CHANNELS.map((c) => ({ id: c.id, label: c.label })))}`,
     `用户输入：${text}`,
   ].join('\n');
 

@@ -11,12 +11,17 @@ import {
   unauthorized,
 } from '../http';
 import { parseAmountToCents } from '../money';
+import { PAYMENT_CHANNEL_IDS, type PaymentChannelId } from '../payment-channels';
 import { parseTxFilters, txFilterSql } from '../tx-query';
 import { parseId } from './params';
 import type { Ctx, RouteDef } from './types';
 
 const typeSchema = z.enum(['expense', 'income'], {
   errorMap: () => ({ message: '交易类型不正确' }),
+});
+
+const paymentChannelSchema = z.enum(['', ...PAYMENT_CHANNEL_IDS] as [string, ...string[]], {
+  errorMap: () => ({ message: '支付方式不正确' }),
 });
 
 const createSchema = z.object({
@@ -27,6 +32,7 @@ const createSchema = z.object({
     .int('请选择分类')
     .positive('请选择分类'),
   note: z.string().trim().max(100, '备注最多 100 个字符').optional(),
+  paymentChannel: paymentChannelSchema.optional(),
   occurredAt: z.string().trim().optional(),
 });
 
@@ -39,6 +45,7 @@ const patchSchema = z.object({
     .positive('请选择分类')
     .optional(),
   note: z.string().trim().max(100, '备注最多 100 个字符').optional(),
+  paymentChannel: paymentChannelSchema.optional(),
   occurredAt: z.string().trim().optional(),
 });
 
@@ -49,6 +56,7 @@ export interface TxJoinRow {
   type: 'expense' | 'income';
   amount_cents: number;
   note: string;
+  payment_channel: string;
   occurred_at: string;
   created_at: string;
   updated_at: string;
@@ -61,6 +69,7 @@ export interface SerializedTx {
   amountCents: number;
   category: { id: number; name: string };
   note: string;
+  paymentChannel: PaymentChannelId | '';
   occurredAt: string;
   createdAt: string;
 }
@@ -72,6 +81,7 @@ export function serializeTx(row: TxJoinRow): SerializedTx {
     amountCents: row.amount_cents,
     category: { id: row.category_id, name: row.category_name },
     note: row.note,
+    paymentChannel: (row.payment_channel ?? '') as PaymentChannelId | '',
     occurredAt: row.occurred_at,
     createdAt: row.created_at,
   };
@@ -80,7 +90,7 @@ export function serializeTx(row: TxJoinRow): SerializedTx {
 export function getTxById(db: Db, userId: number, id: number): TxJoinRow | undefined {
   return db
     .prepare(
-      `SELECT t.id, t.user_id, t.category_id, t.type, t.amount_cents, t.note, t.occurred_at,
+      `SELECT t.id, t.user_id, t.category_id, t.type, t.amount_cents, t.note, t.payment_channel, t.occurred_at,
               t.created_at, t.updated_at, c.name AS category_name
        FROM transactions t JOIN categories c ON c.id = t.category_id
        WHERE t.id = ? AND t.user_id = ?`,
@@ -134,7 +144,7 @@ export const transactionRoutes: RouteDef[] = [
 
       const rows = ctx.db
         .prepare(
-          `SELECT t.id, t.user_id, t.category_id, t.type, t.amount_cents, t.note, t.occurred_at,
+          `SELECT t.id, t.user_id, t.category_id, t.type, t.amount_cents, t.note, t.payment_channel, t.occurred_at,
                   t.created_at, t.updated_at, c.name AS category_name
            FROM transactions t JOIN categories c ON c.id = t.category_id
            WHERE ${whereSql}
@@ -184,15 +194,16 @@ export const transactionRoutes: RouteDef[] = [
       const category = resolveCategory(ctx.db, userId, body.categoryId, body.type);
       const occurredAt = resolveOccurredAt(body.occurredAt, todayInShanghai());
       const note = body.note ?? '';
+      const paymentChannel = body.paymentChannel ?? '';
       const now = nowIso();
 
       const info = ctx.db
         .prepare(
           `INSERT INTO transactions
-             (user_id, category_id, type, amount_cents, note, occurred_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             (user_id, category_id, type, amount_cents, note, payment_channel, occurred_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(userId, category.id, body.type, amount.cents, note, occurredAt, now, now);
+        .run(userId, category.id, body.type, amount.cents, note, paymentChannel, occurredAt, now, now);
 
       const row = getTxById(ctx.db, userId, Number(info.lastInsertRowid))!;
       return jsonResponse({ data: serializeTx(row) }, { status: 201 });
@@ -236,14 +247,15 @@ export const transactionRoutes: RouteDef[] = [
           ? existing.occurred_at
           : resolveOccurredAt(body.occurredAt, existing.occurred_at);
       const nextNote = body.note ?? existing.note;
+      const nextPaymentChannel = body.paymentChannel ?? existing.payment_channel ?? '';
 
       ctx.db
         .prepare(
           `UPDATE transactions
-           SET category_id = ?, type = ?, amount_cents = ?, note = ?, occurred_at = ?, updated_at = ?
+           SET category_id = ?, type = ?, amount_cents = ?, note = ?, payment_channel = ?, occurred_at = ?, updated_at = ?
            WHERE id = ? AND user_id = ?`,
         )
-        .run(nextCategoryId, nextType, nextAmountCents, nextNote, nextOccurredAt, nowIso(), id, userId);
+        .run(nextCategoryId, nextType, nextAmountCents, nextNote, nextPaymentChannel, nextOccurredAt, nowIso(), id, userId);
 
       const updated = getTxById(ctx.db, userId, id)!;
       void category;

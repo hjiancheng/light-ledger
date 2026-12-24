@@ -162,6 +162,7 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
   const daily = stats?.daily ?? [];
   const maxDaily = Math.max(0, ...daily.map((d) => d.expenseCents));
   const byCategory = stats?.byCategory ?? [];
+  const byChannel = stats?.byChannel ?? [];
   const analysisReasonText: Record<string, string> = {
     timeout: '响应超时',
     upstream_error: '服务暂时不可用',
@@ -425,6 +426,41 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
           {budgetError && <p className="field-error">{budgetError}</p>}
         </section>
       </div>
+
+      <section className="card p-4 sm:p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-base font-medium">支付方式分布</h2>
+          <span className="text-xs text-muted">当月支出 · 按金额从高到低</span>
+        </div>
+        {loading && !stats ? (
+          <p className="py-10 text-center text-sm text-muted">正在算账…</p>
+        ) : byChannel.length === 0 ? (
+          <p className="rounded-xl bg-subtle px-3.5 py-8 text-center text-sm text-muted">这个月还没有支出记录</p>
+        ) : (
+          <ul className="grid gap-4 sm:grid-cols-2">
+            {byChannel.map((item) => (
+              <li key={item.channel || 'unrecorded'}>
+                <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <span className="font-medium">
+                    {item.label}
+                    <span className="ml-1.5 text-xs font-normal text-muted">{item.count} 笔</span>
+                  </span>
+                  <span className="num text-xs text-muted">
+                    <span className="font-medium text-ink">{formatMoney(item.amountCents)}</span>
+                    <span className="ml-1.5">{item.percent}%</span>
+                  </span>
+                </div>
+                <div className="mt-1.5 h-2 overflow-hidden rounded-pill bg-line/70">
+                  <div
+                    className={`h-full rounded-pill ${item.channel ? 'bg-brand' : 'bg-muted/40'}`}
+                    style={{ width: `${Math.min(100, Math.max(0, item.percent))}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="card p-4 sm:p-5">

@@ -1,10 +1,13 @@
 import { isValidMonthStr, todayInShanghai } from './dates';
 import { badRequest } from './http';
+import { isPaymentChannelId, type PaymentChannelId } from './payment-channels';
 
 export interface TxFilters {
   month: string;
   type?: 'expense' | 'income';
   categoryId?: number;
+  /** 支付渠道筛选；空字符串表示筛选「未记录」（?channel=none） */
+  paymentChannel?: PaymentChannelId | '';
   q?: string;
 }
 
@@ -35,6 +38,17 @@ export function parseTxFilters(params: URLSearchParams): TxFilters {
     filters.categoryId = Number(categoryParam);
   }
 
+  const channelParam = params.get('channel');
+  if (channelParam) {
+    if (channelParam === 'none') {
+      filters.paymentChannel = '';
+    } else if (isPaymentChannelId(channelParam)) {
+      filters.paymentChannel = channelParam;
+    } else {
+      throw badRequest('支付渠道参数不正确');
+    }
+  }
+
   const q = params.get('q')?.trim();
   if (q) {
     if (q.length > 50) throw badRequest('关键词最多 50 个字符');
@@ -58,6 +72,10 @@ export function txFilterSql(
   if (filters.categoryId !== undefined) {
     where.push('t.category_id = ?');
     args.push(filters.categoryId);
+  }
+  if (filters.paymentChannel !== undefined) {
+    where.push('t.payment_channel = ?');
+    args.push(filters.paymentChannel);
   }
   if (filters.q) {
     where.push("t.note LIKE ? ESCAPE '\\'");

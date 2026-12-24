@@ -7,6 +7,11 @@ import BudgetBar from '@/components/BudgetBar';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { centsToPlain, formatMoney } from '@/lib/money';
 import type { AiMode } from '@/lib/ai-settings-types';
+import {
+  PAYMENT_CHANNELS,
+  paymentChannelLabel,
+  type PaymentChannelId,
+} from '@/lib/payment-channels';
 import type {
   AiParseResponse,
   BudgetListResponse,
@@ -45,6 +50,7 @@ export default function AddTransactionClient({
   const [categoryId, setCategoryId] = useState('');
   const [occurredAt, setOccurredAt] = useState(today);
   const [note, setNote] = useState('');
+  const [paymentChannel, setPaymentChannel] = useState<PaymentChannelId | ''>('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -208,6 +214,7 @@ export default function AddTransactionClient({
         setCategoryId(String(draft.categoryId));
         setOccurredAt(draft.occurredAt);
         setNote(draft.note);
+        setPaymentChannel(draft.paymentChannel ?? '');
         setError('');
         setSuggested(draft.suggestedCategory ?? null);
 
@@ -232,6 +239,7 @@ export default function AddTransactionClient({
                 categoryId: saveCategoryId,
                 occurredAt: draft.occurredAt,
                 note: draft.note,
+                paymentChannel: draft.paymentChannel ?? '',
               },
             });
             goToLedger(draft.occurredAt);
@@ -246,9 +254,10 @@ export default function AddTransactionClient({
           }
         }
 
+        const channelHint = draft.paymentChannel ? ` · ${paymentChannelLabel(draft.paymentChannel)}` : '';
         setAiNotice({
           kind: 'success',
-          text: `${assistantSourceText}「${draft.categoryName}」${formatMoney(draft.amountCents)}，已帮你填好，核对后点保存；想更省事可直接点「识别并保存」。`,
+          text: `${assistantSourceText}「${draft.categoryName}」${formatMoney(draft.amountCents)}${channelHint}，已帮你填好，核对后点保存；想更省事可直接点「识别并保存」。`,
         });
       } else {
         setSuggested(null);
@@ -282,7 +291,14 @@ export default function AddTransactionClient({
     try {
       await apiFetch('/api/transactions', {
         method: 'POST',
-        body: { type, amount: amount.trim(), categoryId: Number(categoryId), occurredAt, note: note.trim() },
+        body: {
+          type,
+          amount: amount.trim(),
+          categoryId: Number(categoryId),
+          occurredAt,
+          note: note.trim(),
+          paymentChannel,
+        },
       });
       goToLedger(occurredAt);
     } catch (err) {
@@ -313,7 +329,7 @@ export default function AddTransactionClient({
             value={aiText}
             onChange={(event) => setAiText(event.target.value)}
             maxLength={200}
-            placeholder="比如：午饭 15 / 昨天打车 12.5"
+            placeholder="比如：午饭 15 / 微信 打车 12.5 / 昨天 奶茶 9"
             className="input rounded-pill px-4 sm:min-w-0 sm:flex-1"
             aria-label="一句话快记输入框"
           />
@@ -507,18 +523,41 @@ export default function AddTransactionClient({
           </div>
         </div>
 
-        <div className="mt-4">
-          <label htmlFor="note" className="label">
-            备注
-          </label>
-          <input
-            id="note"
-            className="input"
-            maxLength={100}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="选填，比如：和室友吃食堂"
-          />
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="note" className="label">
+              备注
+            </label>
+            <input
+              id="note"
+              className="input"
+              maxLength={100}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="选填，比如：和室友吃食堂"
+            />
+          </div>
+          <div>
+            <label htmlFor="paymentChannel" className="label">
+              支付方式（选填）
+            </label>
+            <select
+              id="paymentChannel"
+              className="input"
+              value={paymentChannel}
+              onChange={(event) => setPaymentChannel(event.target.value as PaymentChannelId | '')}
+            >
+              <option value="">未记录</option>
+              {PAYMENT_CHANNELS.map((channel) => (
+                <option key={channel.id} value={channel.id}>
+                  {channel.label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-muted">
+              备注里写「微信 / 支付宝 / 花呗 / 校园卡」等会自动识别，也可以在这里修改。
+            </p>
+          </div>
         </div>
 
         {error && (

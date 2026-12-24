@@ -37,8 +37,10 @@ CREATE TABLE IF NOT EXISTS transactions (
   category_id  INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
   type         TEXT    NOT NULL CHECK (type IN ('expense','income')),
   amount_cents INTEGER NOT NULL CHECK (amount_cents > 0 AND amount_cents <= 99999999),
-  note         TEXT    NOT NULL DEFAULT '' CHECK (length(note) <= 100),
-  occurred_at  TEXT    NOT NULL CHECK (occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  note            TEXT    NOT NULL DEFAULT '' CHECK (length(note) <= 100),
+  -- 支付渠道（alipay / wechat / campus / bank / cash / other），空字符串表示未记录
+  payment_channel TEXT    NOT NULL DEFAULT '',
+  occurred_at     TEXT    NOT NULL CHECK (occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
   created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

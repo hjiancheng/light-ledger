@@ -34,6 +34,12 @@ export function applySchemaUpgrades(db: Db): string[] {
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_categories_system_key ON categories(user_id, type, system_key) WHERE system_key IS NOT NULL',
   );
 
+  const txColumns = columnsOf(db, 'transactions');
+  if (!txColumns.includes('payment_channel')) {
+    db.exec("ALTER TABLE transactions ADD COLUMN payment_channel TEXT NOT NULL DEFAULT ''");
+    applied.push('transactions.payment_channel');
+  }
+
   const aiColumns = columnsOf(db, 'user_ai_settings');
   if (!aiColumns.includes('enabled')) {
     db.exec(
