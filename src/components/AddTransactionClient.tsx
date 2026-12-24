@@ -324,6 +324,9 @@ export default function AddTransactionClient({
           </span>
         </div>
         <p className="mt-1 text-xs leading-5 text-muted">{assistantBadge.hint}</p>
+        <p className="mt-1 text-xs leading-5 text-muted">
+          会自动识别分类与支付方式：说「微信 打车 12.5」「支付宝 午饭 20」就行。
+        </p>
         <form onSubmit={handleAiSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             value={aiText}

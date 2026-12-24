@@ -437,28 +437,35 @@ export default function StatsClient({ initialMonth }: { initialMonth: string }) 
         ) : byChannel.length === 0 ? (
           <p className="rounded-xl bg-subtle px-3.5 py-8 text-center text-sm text-muted">这个月还没有支出记录</p>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2">
-            {byChannel.map((item) => (
-              <li key={item.channel || 'unrecorded'}>
-                <div className="flex items-baseline justify-between gap-2 text-sm">
-                  <span className="font-medium">
-                    {item.label}
-                    <span className="ml-1.5 text-xs font-normal text-muted">{item.count} 笔</span>
-                  </span>
-                  <span className="num text-xs text-muted">
-                    <span className="font-medium text-ink">{formatMoney(item.amountCents)}</span>
-                    <span className="ml-1.5">{item.percent}%</span>
-                  </span>
-                </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-pill bg-line/70">
-                  <div
-                    className={`h-full rounded-pill ${item.channel ? 'bg-brand' : 'bg-muted/40'}`}
-                    style={{ width: `${Math.min(100, Math.max(0, item.percent))}%` }}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="grid gap-4 sm:grid-cols-2">
+              {byChannel.map((item) => (
+                <li key={item.channel || 'unrecorded'}>
+                  <div className="flex items-baseline justify-between gap-2 text-sm">
+                    <span className="font-medium">
+                      {item.label}
+                      <span className="ml-1.5 text-xs font-normal text-muted">{item.count} 笔</span>
+                    </span>
+                    <span className="num text-xs text-muted">
+                      <span className="font-medium text-ink">{formatMoney(item.amountCents)}</span>
+                      <span className="ml-1.5">{item.percent}%</span>
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-pill bg-line/70">
+                    <div
+                      className={`h-full rounded-pill ${item.channel ? 'bg-brand' : 'bg-muted/40'}`}
+                      style={{ width: `${Math.min(100, Math.max(0, item.percent))}%` }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {byChannel.length === 1 && byChannel[0]?.channel === '' && (
+              <p className="mt-4 rounded-xl bg-subtle px-3.5 py-2.5 text-xs leading-5 text-muted">
+                这些支出还没有记录支付方式：在「记一笔」选择支付方式，或备注里写「微信 / 支付宝 / 花呗 / 校园卡」会自动识别；已有账单也可以点「编辑」补记。
+              </p>
+            )}
+          </>
         )}
       </section>
 
